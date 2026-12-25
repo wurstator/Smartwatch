@@ -16,7 +16,15 @@ uv run ty check
 uv run pytest
 ```
 
-Ces quatre vérifications doivent passer avant chaque commit. Les hooks Git ne doivent pas être contournés.
+Ces quatre vérifications doivent passer avant chaque commit. Les hooks Git ne doivent pas être contournés. Avant une livraison, ajouter :
+
+```bash
+uv build
+uv run smartwatch --help
+sh -n deploy/daily-update.sh
+```
+
+Le smoke test HTTP doit utiliser une interface loopback, par exemple `127.0.0.1`, jamais une exposition publique du sandbox. Voir [l’architecture](ARCHITECTURE.md) pour la répartition des modules et [le déploiement](DEPLOYMENT.md) pour la VM.
 
 ## Branches
 

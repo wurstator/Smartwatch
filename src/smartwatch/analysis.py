@@ -91,13 +91,16 @@ def _desaturation_events(
     return len(accepted), sum(accepted)
 
 
-def _longest_below(samples: list[Sample], threshold: float) -> float:
+def _longest_below(samples: list[Sample], threshold: float, gap_seconds: float) -> float:
     longest = 0.0
     current_start: datetime | None = None
     current_end: datetime | None = None
     for sample in samples:
         if sample.value <= threshold:
             if current_start is None or current_end is None:
+                current_start = sample.start
+            elif sample.start > current_end + timedelta(seconds=gap_seconds):
+                longest = max(longest, (current_end - current_start).total_seconds())
                 current_start = sample.start
             current_end = sample.end
         elif current_start is not None and current_end is not None:
@@ -160,7 +163,7 @@ def _compute_night(
         _desaturation_events(spo2, baseline, 4.0, params) if baseline is not None else (0, 0.0)
     )
     observation_hours = valid_seconds / 3600
-    severe_seconds = _longest_below(spo2, params.severe_spo2_threshold)
+    severe_seconds = _longest_below(spo2, params.severe_spo2_threshold, params.event_gap_seconds)
     hr, _ = _night_samples(connection, start, end, "%hr%")
     if not hr:
         hr, _ = _night_samples(connection, start, end, "%heart%")

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from starlette.datastructures import FormData, UploadFile
+from starlette.middleware.base import RequestResponseEndpoint
 
 from smartwatch.analysis import (
     analyze,
@@ -176,6 +177,19 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.login_limiter = LoginRateLimiter()
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self'; script-src 'self'; "
+            "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'"
+        )
+        return response
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -326,7 +340,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         day: str | None = None,
         saved: bool = False,
     ) -> Response:
-        selected_day = validate_day(day or _today(config, connection))
+        try:
+            selected_day = validate_day(day or _today(config, connection))
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="Invalid date") from error
         return render(
             request,
             "journal.html",

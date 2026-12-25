@@ -16,8 +16,12 @@ def test_generate_and_import_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert main(["import", str(archive)]) == 0
     assert main(["analyze"]) == 0
     assert main(["stats"]) == 0
+    backup = tmp_path / "backup.db"
+    assert main(["backup", "--output", str(backup)]) == 0
 
     with connect(tmp_path / "data" / "smartwatch.db") as connection:
         assert connection.execute("SELECT COUNT(*) FROM sleep_nights").fetchone()[0] == 2
         assert connection.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0] == 1
+    with connect(backup) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM sleep_nights").fetchone()[0] == 2

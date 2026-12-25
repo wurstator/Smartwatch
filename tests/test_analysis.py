@@ -92,6 +92,30 @@ def test_sustained_low_spo2_creates_explainable_alert(
     assert "professionnel" in str(alert["message"])
 
 
+def test_low_spo2_periods_separated_by_gap_are_not_continuous(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    _import_synthetic(connection, tmp_path, nights=1, scenario="normal")
+    connection.execute("UPDATE samples SET value = 96 WHERE metric LIKE '%spo2%'")
+    connection.execute(
+        """
+        UPDATE samples SET value = 85
+        WHERE metric LIKE '%spo2%' AND (
+            start_ts < '2025-01-01T22:32:00+00:00'
+            OR start_ts >= '2025-01-02T06:28:00+00:00'
+        )
+        """
+    )
+
+    run_id = analyze(connection, AnalysisParams(severe_duration_seconds=300))
+    feature = get_features(connection, run_id)[0]
+
+    assert float(feature["severe_spo2_seconds"]) == 120
+    assert not [
+        item for item in get_anomalies(connection, run_id) if item["kind"] == "severe_desaturation"
+    ]
+
+
 def test_analysis_requires_sleep_nights(connection: sqlite3.Connection) -> None:
     with pytest.raises(ValueError, match="No sleep nights"):
         analyze(connection)

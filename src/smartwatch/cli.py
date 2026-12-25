@@ -2,6 +2,7 @@ import argparse
 import getpass
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -10,9 +11,9 @@ import uvicorn
 from smartwatch.analysis import analyze, get_anomalies, get_features
 from smartwatch.auth import create_user
 from smartwatch.config import Config
-from smartwatch.db import connect, init_db
+from smartwatch.db import backup_database, connect, init_db
 from smartwatch.importers import import_file
-from smartwatch.settings import analysis_params
+from smartwatch.settings import analysis_params, get_settings
 from smartwatch.stats import analyze_interventions
 from smartwatch.synthetic import generate_synthetic_archive
 from smartwatch.weather import sync_weather
@@ -27,6 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser.add_argument("path", type=Path)
     subparsers.add_parser("analyze", help="Analyze all imported nights")
     subparsers.add_parser("stats", help="Print exploratory intervention statistics")
+    backup_parser = subparsers.add_parser("backup", help="Create a consistent SQLite backup")
+    backup_parser.add_argument("--output", type=Path)
     weather_parser = subparsers.add_parser("weather-sync", help="Sync Open-Meteo weather")
     weather_parser.add_argument("--days", type=int, default=30)
     user_parser = subparsers.add_parser("create-user", help="Create an admin or user account")
@@ -72,6 +75,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Created {user.role} user {user.username}")
     elif args.command == "serve":
         uvicorn.run(create_app(config), host=args.host, port=args.port)
+    elif args.command == "backup":
+        filename = datetime.now(UTC).strftime("smartwatch-%Y%m%dT%H%M%SZ.db")
+        destination = args.output or config.data_dir / "backups" / filename
+        backup_database(config.database_path, destination)
+        print(f"Created backup {destination}")
     elif args.command == "stats":
         with connect(config.database_path) as connection:
             report = analyze_interventions(connection, config)
@@ -91,7 +99,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Analysis run {run_id}: {len(features)} nights, {len(anomalies)} alerts")
     elif args.command == "import":
         with connect(config.database_path) as connection:
-            result = import_file(connection, args.path, config.raw_dir, config.timezone)
+            timezone = get_settings(connection, config)["timezone"]
+            result = import_file(connection, args.path, config.raw_dir, timezone)
         if result.skipped:
             print(f"Skipped {args.path}: archive already imported")
         else:

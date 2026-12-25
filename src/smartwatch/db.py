@@ -150,3 +150,11 @@ def init_db(database_path: Path) -> None:
             """,
             (SCHEMA_VERSION,),
         )
+
+
+def backup_database(database_path: Path, destination: Path) -> None:
+    if database_path.resolve() == destination.resolve():
+        raise ValueError("Backup destination must differ from the source database")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with connect(database_path) as source, sqlite3.connect(destination) as target:
+        source.backup(target)

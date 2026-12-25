@@ -6,7 +6,7 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo et statistiques exploratoires. La documentation de déploiement et les vérifications finales sont en cours.
+Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd.
 
 ## Socle technique
 
@@ -64,6 +64,14 @@ Le serveur écoute par défaut sur `127.0.0.1:8000`. Les mots de passe sont sais
 
 Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont stockés. Les formulaires sont protégés contre le CSRF et les connexions sont temporairement limitées après cinq échecs. En production, placer le serveur loopback derrière HTTPS et définir `SMARTWATCH_COOKIE_SECURE=true`.
 
+## Sauvegarde et déploiement
+
+```bash
+uv run smartwatch backup
+```
+
+La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` par défaut. Le répertoire `deploy/` contient le service web loopback, un timer quotidien et un exemple Caddy. Suivre le [guide de déploiement](docs/DEPLOYMENT.md) pour la VM, HTTPS, les sauvegardes externes et les mises à jour.
+
 ## Organisation Git
 
 - `main` contient la production ;
@@ -74,10 +82,12 @@ Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont 
 
 ## Documentation
 
+- [Architecture et sécurité](docs/ARCHITECTURE.md)
 - [Formats et limites des exports Withings](docs/DATA_WITHINGS.md)
 - [Méthode d’analyse et limites](docs/ANALYSIS.md)
 - [Météo Open-Meteo](docs/WEATHER.md)
 - [Statistiques d’interventions](docs/STATISTICS.md)
+- [Déploiement et exploitation](docs/DEPLOYMENT.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 
 ## Confidentialité

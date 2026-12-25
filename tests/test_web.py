@@ -51,7 +51,11 @@ def page_csrf(client: TestClient, path: str) -> str:
 
 
 def test_health_and_authentication_redirect(client: TestClient) -> None:
-    assert client.get("/health").json() == {"status": "ok"}
+    health = client.get("/health")
+    assert health.json() == {"status": "ok"}
+    assert health.headers["x-frame-options"] == "DENY"
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'self'" in health.headers["content-security-policy"]
     response = client.get("/")
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
@@ -87,6 +91,11 @@ def test_user_can_save_journal_but_not_administer(client: TestClient, app: FastA
     assert client.get("/import").status_code == 403
     assert client.get("/weather").status_code == 403
     assert client.get("/admin").status_code == 403
+
+
+def test_invalid_journal_date_is_a_client_error(client: TestClient) -> None:
+    login(client, "alice")
+    assert client.get("/journal?day=not-a-date").status_code == 400
 
 
 def test_journal_requires_csrf(client: TestClient, app: FastAPI) -> None:
