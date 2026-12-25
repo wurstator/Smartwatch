@@ -6,7 +6,7 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd.
+Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd. Une passe approfondie de tests, fuzzing et audit sécurité a corrigé les défauts détectés.
 
 ## Socle technique
 
@@ -23,6 +23,8 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check
+uv run pytest --cov=smartwatch --cov-report=term-missing --cov-fail-under=85
+uv run bandit -r src -x src/smartwatch/synthetic.py
 ```
 
 ## Import et données synthétiques
@@ -35,7 +37,7 @@ uv run smartwatch import var/synthetic.zip
 uv run smartwatch analyze
 ```
 
-L’import accepte les archives ZIP et les CSV pris en charge, conserve une copie brute dans `var/raw/` et ignore une archive déjà importée. Les scénarios synthétiques disponibles sont `normal`, `desaturation`, `artifacts`, `missing` et `mixed`.
+L’import accepte les archives ZIP et les CSV pris en charge, conserve une copie brute dans `var/raw/` et ignore une archive déjà importée. Les limites sont de 50 MiB par membre, 200 MiB décompressés et 1 000 fichiers. Les scénarios synthétiques disponibles sont `normal`, `desaturation`, `artifacts`, `missing` et `mixed`.
 
 ## Analyse nocturne
 
@@ -60,7 +62,7 @@ uv run smartwatch create-user --username alice --role user
 uv run smartwatch serve
 ```
 
-Le serveur écoute par défaut sur `127.0.0.1:8000`. Les mots de passe sont saisis sans être visibles et doivent contenir au moins 12 caractères. L’admin gère les imports, les comptes et les paramètres ; l’utilisateur saisit son journal, consulte les nuits et peut relancer l’analyse.
+Le serveur écoute par défaut sur `127.0.0.1:8000`. Les mots de passe sont saisis sans être visibles et doivent contenir entre 12 et 256 caractères. L’admin gère les imports, les comptes et les paramètres ; l’utilisateur saisit son journal, consulte les nuits et peut relancer l’analyse.
 
 Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont stockés. Les formulaires sont protégés contre le CSRF et les connexions sont temporairement limitées après cinq échecs. En production, placer le serveur loopback derrière HTTPS et définir `SMARTWATCH_COOKIE_SECURE=true`.
 
@@ -72,6 +74,12 @@ uv run smartwatch backup
 
 La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` par défaut. Le répertoire `deploy/` contient le service web loopback, un timer quotidien et un exemple Caddy. Suivre le [guide de déploiement](docs/DEPLOYMENT.md) pour la VM, HTTPS, les sauvegardes externes et les mises à jour.
 
+## Validation et sécurité
+
+La suite couvre les migrations, imports hostiles, fuzzing, permissions, authentification, CSRF, XSS et parcours de bout en bout. Les pages dynamiques sont en `no-store`, les graphiques sont auto-échappés et les fichiers de santé locaux sont en `0600` dans des répertoires `0700` sur POSIX. Le schéma v2 conserve l’historique de toutes les analyses.
+
+Voir [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts corrigés, les commandes Bandit/pip-audit, le benchmark de 180 nuits et les risques résiduels.
+
 ## Organisation Git
 
 - `main` contient la production ;
@@ -82,7 +90,8 @@ La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` p
 
 ## Documentation
 
-- [Architecture et sécurité](docs/ARCHITECTURE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Audit sécurité et robustesse](docs/SECURITY.md)
 - [Formats et limites des exports Withings](docs/DATA_WITHINGS.md)
 - [Méthode d’analyse et limites](docs/ANALYSIS.md)
 - [Météo Open-Meteo](docs/WEATHER.md)

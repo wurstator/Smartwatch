@@ -30,6 +30,26 @@ def test_password_policy(connection: sqlite3.Connection) -> None:
         create_user(connection, "alice", "short", "user")
 
 
+def test_password_max_length_is_enforced() -> None:
+    with pytest.raises(ValueError, match="at most 256"):
+        hash_password("x" * 257)
+
+
+def test_unknown_user_performs_dummy_verification(
+    connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called = False
+
+    def fake_verify(password_hash: str, password: str) -> bool:
+        nonlocal called
+        called = True
+        return False
+
+    monkeypatch.setattr("smartwatch.auth.verify_password", fake_verify)
+    assert authenticate(connection, "missing", "correct-horse-42") is None
+    assert called is True
+
+
 def test_session_token_is_hashed_and_can_be_deleted(connection: sqlite3.Connection) -> None:
     user = create_user(connection, "alice", "correct-horse-42", "user")
     token, session = create_session(connection, user.id)

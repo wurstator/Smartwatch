@@ -1,0 +1,6 @@
+<svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.label }}">
+  <line x1="{{ chart.margin }}" y1="{{ chart.height - chart.margin }}" x2="{{ chart.width - chart.margin }}" y2="{{ chart.height - chart.margin }}" class="axis"/>
+  <polyline points="{{ chart.points }}" class="line"/>
+  <text x="{{ chart.margin }}" y="18">max {{ '%.2f'|format(chart.maximum) }}</text>
+  <text x="{{ chart.margin }}" y="{{ chart.height - 6 }}">min {{ '%.2f'|format(chart.minimum) }}</text>
+</svg>

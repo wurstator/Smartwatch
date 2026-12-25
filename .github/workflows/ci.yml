@@ -16,5 +16,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check
-      - run: uv run pytest
+      - run: uv run pytest --cov=smartwatch --cov-report=term-missing --cov-fail-under=85
+      - run: uv run bandit -r src -x src/smartwatch/synthetic.py
+      - run: uv export --format requirements-txt --no-hashes --no-editable --output-file /tmp/smartwatch-requirements.txt
+      - run: uv run pip-audit -r /tmp/smartwatch-requirements.txt
       - run: uv build

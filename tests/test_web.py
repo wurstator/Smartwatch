@@ -2,6 +2,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
@@ -12,7 +13,7 @@ from smartwatch.config import Config
 from smartwatch.db import connect
 from smartwatch.journal import get_log
 from smartwatch.synthetic import generate_synthetic_archive
-from smartwatch.web import create_app
+from smartwatch.web import create_app, line_chart, templates
 
 PASSWORD = "correct-horse-42"
 
@@ -60,6 +61,14 @@ def test_health_and_authentication_redirect(client: TestClient) -> None:
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
     assert client.post("/login", data={"username": "admin"}).status_code == 403
+
+
+def test_chart_template_escapes_untrusted_label() -> None:
+    chart = line_chart([96, 95], '<img src=x onerror="alert(1)">')
+    assert chart is not None
+    html = templates.get_template("_line_chart.html").render(chart=chart)
+    assert "<img" not in html
+    assert "&lt;img" in html
 
 
 def test_user_can_save_journal_but_not_administer(client: TestClient, app: FastAPI) -> None:
@@ -126,7 +135,16 @@ def test_admin_import_analysis_and_settings(
     assert response.status_code == 303, response.text
     assert response.headers["location"].startswith("/?analyzed=")
     assert "Nuits analysées" in client.get("/nights").text
-    assert "ODI 3" in client.get("/").text
+    dashboard = client.get("/")
+    assert "ODI 3" in dashboard.text
+    assert "<svg" in dashboard.text
+    with connect(app.state.config.database_path) as connection:
+        night_start = connection.execute(
+            "SELECT start_ts FROM sleep_nights ORDER BY start_ts LIMIT 1"
+        ).fetchone()[0]
+    detail = client.get(f"/nights/{quote(night_start, safe='')}")
+    assert detail.status_code == 200
+    assert "<svg" in detail.text
     stats = client.get("/stats")
     assert stats.status_code == 200
     assert "Interventions et tendances" in stats.text
@@ -196,6 +214,41 @@ def test_logout_deletes_session(client: TestClient) -> None:
     assert client.get("/").status_code == 303
 
 
+def test_sensitive_pages_are_not_cached_and_csp_disables_script(
+    client: TestClient,
+) -> None:
+    login(client, "alice")
+    response = client.get("/")
+    assert response.headers["cache-control"] == "no-store"
+    assert "script-src 'none'" in response.headers["content-security-policy"]
+
+
+def test_secure_configuration_enables_hsts(tmp_path: Path) -> None:
+    application = create_app(Config(data_dir=tmp_path, cookie_secure=True))
+    with TestClient(application) as secure_client:
+        response = secure_client.get("/login")
+    assert response.headers["strict-transport-security"] == "max-age=31536000"
+    assert "Secure" in response.headers["set-cookie"]
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "SameSite=lax" in response.headers["set-cookie"]
+
+
+def test_login_rate_limit_spans_usernames(client: TestClient) -> None:
+    client.get("/login")
+    token = client.cookies.get(LOGIN_CSRF_COOKIE)
+    for index in range(5):
+        response = client.post(
+            "/login",
+            data={"username": f"user{index}", "password": "wrong", "csrf_token": token},
+        )
+        assert response.status_code == 401
+    response = client.post(
+        "/login",
+        data={"username": "another", "password": "wrong", "csrf_token": token},
+    )
+    assert response.status_code == 429
+
+
 def test_login_rate_limit(client: TestClient) -> None:
     client.get("/login")
     token = client.cookies.get(LOGIN_CSRF_COOKIE)
@@ -210,3 +263,56 @@ def test_login_rate_limit(client: TestClient) -> None:
         data={"username": "nobody", "password": "wrong", "csrf_token": token},
     )
     assert response.status_code == 429
+
+
+def test_long_password_login_is_rejected(client: TestClient) -> None:
+    client.get("/login")
+    token = client.cookies.get(LOGIN_CSRF_COOKIE)
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "x" * 257, "csrf_token": token},
+    )
+    assert response.status_code == 401
+
+
+def test_malformed_upload_returns_400(client: TestClient) -> None:
+    login(client, "admin")
+    token = page_csrf(client, "/import")
+    content = b"Date,Weight (kg)\n2025-01-01T08:00:00Z," + b"x" * 140_000 + b"\n"
+    response = client.post(
+        "/import",
+        data={"csrf_token": token},
+        files={"file": ("weight.csv", content, "text/csv")},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("weight_kg", "nan"), ("weight_kg", "inf"), ("sleep_quality", "1.5"), ("sport_reps", "-1")],
+)
+def test_journal_rejects_invalid_numbers(client: TestClient, field: str, value: str) -> None:
+    login(client, "alice")
+    token = page_csrf(client, "/journal")
+    response = client.post(
+        "/journal",
+        data={"csrf_token": token, "day": "2025-01-02", field: value},
+    )
+    assert response.status_code == 400
+
+
+def test_journal_output_is_escaped(client: TestClient) -> None:
+    login(client, "alice")
+    token = page_csrf(client, "/journal")
+    response = client.post(
+        "/journal",
+        data={
+            "csrf_token": token,
+            "day": "2025-01-02",
+            "notes": "<script>alert(1)</script>",
+        },
+    )
+    assert response.status_code == 303
+    page = client.get("/journal?day=2025-01-02")
+    assert "<script>alert(1)</script>" not in page.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page.text

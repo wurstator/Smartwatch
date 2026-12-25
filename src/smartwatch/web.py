@@ -2,6 +2,7 @@ import math
 import secrets
 import sqlite3
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, cast
@@ -12,7 +13,6 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from markupsafe import Markup, escape
 from starlette.datastructures import FormData, UploadFile
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -131,10 +131,21 @@ def render(
     )
 
 
-def line_chart(values: Sequence[float | None], label: str) -> Markup:
+@dataclass(frozen=True, slots=True)
+class ChartData:
+    points: str
+    label: str
+    minimum: float
+    maximum: float
+    width: int = 760
+    height: int = 230
+    margin: int = 30
+
+
+def line_chart(values: Sequence[float | None], label: str) -> ChartData | None:
     clean = [value for value in values if value is not None and math.isfinite(value)]
     if len(clean) < 2:
-        return Markup('<p class="muted">Pas assez de données pour le graphique.</p>')
+        return None
     if len(clean) > 200:
         indices = [round(index * (len(clean) - 1) / 199) for index in range(200)]
         clean = [clean[index] for index in indices]
@@ -146,17 +157,7 @@ def line_chart(values: Sequence[float | None], label: str) -> Markup:
         x = margin + index * (width - 2 * margin) / (len(clean) - 1)
         y = height - margin - (value - minimum) * (height - 2 * margin) / span
         points.append(f"{x:.1f},{y:.1f}")
-    svg = (
-        f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
-        f'aria-label="{escape(label)}">'
-        f'<line x1="{margin}" y1="{height - margin}" x2="{width - margin}" '
-        f'y2="{height - margin}" class="axis"/>'
-        f'<polyline points="{" ".join(points)}" class="line"/>'
-        f'<text x="{margin}" y="18">max {maximum:.2f}</text>'
-        f'<text x="{margin}" y="{height - 6}">min {minimum:.2f}</text>'
-        "</svg>"
-    )
-    return Markup(svg)
+    return ChartData(" ".join(points), label, minimum, maximum, width, height, margin)
 
 
 def _today(config: Config, connection: sqlite3.Connection) -> str:
@@ -184,10 +185,14 @@ def create_app(config: Config | None = None) -> FastAPI:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self'; script-src 'self'; "
+            "default-src 'self'; style-src 'self'; script-src 'none'; connect-src 'none'; "
             "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'self'"
         )
+        if not request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        if config.cookie_secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
     @app.get("/health")
@@ -223,7 +228,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         username = str(form.get("username", ""))
         password = str(form.get("password", ""))
         client = request.client.host if request.client else "unknown"
-        key = (client, username.lower())
+        key = (client, "*")
         limiter = cast(LoginRateLimiter, request.app.state.login_limiter)
         if not limiter.allowed(key):
             raise HTTPException(status_code=429, detail="Too many login attempts")

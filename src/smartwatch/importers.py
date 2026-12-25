@@ -2,9 +2,12 @@ import csv
 import hashlib
 import io
 import json
+import math
+import os
 import re
 import sqlite3
 import zipfile
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +16,9 @@ from zoneinfo import ZoneInfo
 from smartwatch.db import utc_now
 
 MAX_IMPORT_BYTES = 50 * 1024 * 1024
+MAX_MEMBER_BYTES = 50 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_ARCHIVE_MEMBERS = 1000
 
 
 class ImportValidationError(ValueError):
@@ -28,6 +34,20 @@ class ImportResult:
     nights_imported: int = 0
     warnings: list[str] = field(default_factory=list)
     skipped: bool = False
+
+
+def _csv_rows(reader: csv.DictReader, filename: str) -> Iterator[dict[str, str]]:
+    try:
+        yield from reader
+    except csv.Error as error:
+        raise ImportValidationError(f"{filename}: invalid CSV: {error}") from error
+
+
+def _csv_fieldnames(reader: csv.DictReader, filename: str) -> Sequence[str] | None:
+    try:
+        return reader.fieldnames
+    except csv.Error as error:
+        raise ImportValidationError(f"{filename}: invalid CSV: {error}") from error
 
 
 def _normalize_header(value: str) -> str:
@@ -61,19 +81,28 @@ def _parse_number(value: str | None, field_name: str) -> float | None:
     if value is None or not value.strip():
         return None
     cleaned = value.strip().replace(",", ".")
-    match = re.search(r"[-+]?\d+(?:\.\d+)?", cleaned)
+    match = re.fullmatch(
+        r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)(?:\s*[a-zA-Zµ°%/+]+)?",
+        cleaned,
+    )
     if not match:
         raise ImportValidationError(f"Invalid numeric value for {field_name}: {value!r}")
-    return float(match.group())
+    parsed = float(match.group(1))
+    if not math.isfinite(parsed):
+        raise ImportValidationError(f"Invalid numeric value for {field_name}: {value!r}")
+    return parsed
 
 
 def _parse_array(value: str, field_name: str) -> list[float]:
     try:
         parsed = json.loads(value)
-    except json.JSONDecodeError as error:
+    except (json.JSONDecodeError, RecursionError) as error:
         raise ImportValidationError(f"Invalid {field_name} array") from error
-    if not isinstance(parsed, list) or not all(isinstance(item, int | float) for item in parsed):
-        raise ImportValidationError(f"Invalid {field_name} array")
+    if not isinstance(parsed, list) or not all(
+        isinstance(item, int | float) and not isinstance(item, bool) and math.isfinite(float(item))
+        for item in parsed
+    ):
+        raise ImportValidationError(f"Invalid {field_name} array: values must be finite numbers")
     return [float(item) for item in parsed]
 
 
@@ -119,13 +148,14 @@ def _import_raw(
     timezone: str,
 ) -> int:
     reader = csv.DictReader(io.StringIO(content))
-    if reader.fieldnames is None or not {"start", "duration", "value"}.issubset(
-        {name.strip().lower() for name in reader.fieldnames if name}
+    fieldnames = _csv_fieldnames(reader, filename)
+    if fieldnames is None or not {"start", "duration", "value"}.issubset(
+        {name.strip().lower() for name in fieldnames if name}
     ):
         raise ImportValidationError(f"{filename}: expected start,duration,value columns")
     metric, unit = _metric_from_filename(filename)
     inserted = 0
-    for line_number, row in enumerate(reader, start=2):
+    for line_number, row in enumerate(_csv_rows(reader, filename), start=2):
         normalized = {_normalize_header(key): value or "" for key, value in row.items() if key}
         try:
             start = datetime.fromisoformat(_parse_timestamp(normalized["start"], timezone))
@@ -172,11 +202,15 @@ def _import_sleep(
         "hr_min": ("Heart rate (min)",),
         "hr_max": ("Heart rate (max)",),
     }
-    for line_number, row in enumerate(reader, start=2):
+    for line_number, row in enumerate(_csv_rows(reader, filename), start=2):
         start_value = _row_value(row, "from", "start")
         end_value = _row_value(row, "to", "end")
         if start_value is None or end_value is None:
             raise ImportValidationError(f"{filename}:{line_number}: missing sleep start/end")
+        start_ts = _parse_timestamp(start_value, timezone)
+        end_ts = _parse_timestamp(end_value, timezone)
+        if datetime.fromisoformat(end_ts) <= datetime.fromisoformat(start_ts):
+            raise ImportValidationError(f"{filename}:{line_number}: sleep end must be after start")
         values = {
             column: _parse_number(_row_value(row, *aliases), column)
             for column, aliases in fields.items()
@@ -198,8 +232,8 @@ def _import_sleep(
                 night_events=excluded.night_events, source_file=excluded.source_file
             """,
             (
-                _parse_timestamp(start_value, timezone),
-                _parse_timestamp(end_value, timezone),
+                start_ts,
+                end_ts,
                 *values.values(),
                 _row_value(row, "Night events") or "",
                 filename,
@@ -233,7 +267,7 @@ def _import_generic(
     reader = csv.DictReader(io.StringIO(content))
     inserted = 0
     metrics = GENERIC_FILES[filename]
-    for line_number, row in enumerate(reader, start=2):
+    for line_number, row in enumerate(_csv_rows(reader, filename), start=2):
         timestamp = _row_value(row, "date", "datetime", "timestamp", "start")
         if timestamp is None:
             raise ImportValidationError(f"{filename}:{line_number}: missing date")
@@ -254,6 +288,37 @@ def _decode(content: bytes, filename: str) -> str:
         raise ImportValidationError(f"{filename}: CSV must be UTF-8") from error
 
 
+def _zip_members(content: bytes) -> list[tuple[str, bytes]]:
+    members: list[tuple[str, bytes]] = []
+    total_size = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            items = [item for item in archive.infolist() if not item.is_dir()]
+            if len(items) > MAX_ARCHIVE_MEMBERS:
+                raise ImportValidationError("Archive has too many members")
+            for item in items:
+                if Path(item.filename).suffix.lower() != ".csv":
+                    continue
+                member_name = Path(item.filename).name
+                if item.flag_bits & 0x1:
+                    raise ImportValidationError(
+                        f"{member_name}: encrypted ZIP members are unsupported"
+                    )
+                if item.file_size > MAX_MEMBER_BYTES:
+                    raise ImportValidationError(f"{member_name}: member is too large")
+                with archive.open(item) as source:
+                    member_content = source.read(MAX_MEMBER_BYTES + 1)
+                if len(member_content) > MAX_MEMBER_BYTES:
+                    raise ImportValidationError(f"{member_name}: member is too large")
+                total_size += len(member_content)
+                if total_size > MAX_UNCOMPRESSED_BYTES:
+                    raise ImportValidationError("Archive uncompressed content is too large")
+                members.append((member_name, member_content))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError) as error:
+        raise ImportValidationError("Invalid or unsupported ZIP archive") from error
+    return members
+
+
 def import_bytes(
     connection: sqlite3.Connection,
     filename: str,
@@ -272,16 +337,10 @@ def import_bytes(
 
     suffix = Path(filename).suffix.lower() or ".csv"
     if suffix == ".zip":
-        try:
-            archive = zipfile.ZipFile(io.BytesIO(content))
-            members = [
-                (Path(item.filename).name, archive.read(item))
-                for item in archive.infolist()
-                if not item.is_dir() and Path(item.filename).suffix.lower() == ".csv"
-            ]
-        except zipfile.BadZipFile as error:
-            raise ImportValidationError("Invalid ZIP archive") from error
+        members = _zip_members(content)
     elif suffix == ".csv":
+        if len(content) > MAX_MEMBER_BYTES:
+            raise ImportValidationError("CSV member is too large")
         members = [(Path(filename).name, content)]
     else:
         raise ImportValidationError("Only ZIP and CSV imports are supported")
@@ -321,8 +380,11 @@ def import_bytes(
                 json.dumps(result.warnings),
             ),
         )
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    (raw_dir / f"{digest}{suffix}").write_bytes(content)
+    raw_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    raw_path = raw_dir / f"{digest}{suffix}"
+    raw_path.write_bytes(content)
+    if os.name == "posix":
+        raw_path.chmod(0o600)
     return result
 
 

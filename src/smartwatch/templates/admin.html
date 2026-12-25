@@ -15,7 +15,7 @@
 <button type="submit">Enregistrer</button></form></section>
 <section class="card"><h2>Créer un utilisateur</h2><form method="post" action="/admin/users" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <label>Identifiant<input name="username" required maxlength="64" pattern="[A-Za-z0-9_.-]+"></label>
-<label>Mot de passe<input type="password" name="password" minlength="12" required autocomplete="new-password"></label>
+<label>Mot de passe<input type="password" name="password" minlength="12" maxlength="256" required autocomplete="new-password"></label>
 <label>Rôle<select name="role"><option value="user">Utilisateur</option><option value="admin">Admin</option></select></label>
 <button type="submit">Créer</button></form>
 <h2>Comptes</h2><table><thead><tr><th>Identifiant</th><th>Rôle</th><th>Créé le</th></tr></thead><tbody>{% for account in users %}<tr><td>{{ account.username }}</td><td>{{ account.role }}</td><td>{{ account.created_at[:10] }}</td></tr>{% endfor %}</tbody></table></section>

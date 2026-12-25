@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Nuit du {{ feature.night_start[:16].replace('T', ' ') }}</h1>
 <p><a href="/nights">← Toutes les nuits</a></p>
-<section class="card"><h2>SpO₂ brute valide</h2>{{ spo2_chart }}<p class="muted">Les artefacts hors 50–100 % sont exclus du graphique et des indicateurs.</p></section>
+<section class="card"><h2>SpO₂ brute valide</h2>{% if spo2_chart %}{% with chart=spo2_chart %}{% include "_line_chart.html" %}{% endwith %}{% else %}<p class="muted">Pas assez de données pour le graphique.</p>{% endif %}<p class="muted">Les artefacts hors 50–100 % sont exclus du graphique et des indicateurs.</p></section>
 {% if anomalies %}<section class="card"><h2>Alertes</h2>{% for anomaly in anomalies %}<p class="alert {{ anomaly.severity }}"><strong>{{ anomaly.kind }}</strong><br>{{ anomaly.message }}</p>{% endfor %}</section>{% endif %}
 <div class="grid two">
 <section class="card"><h2>Indicateurs</h2><dl class="metrics">

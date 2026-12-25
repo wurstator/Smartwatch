@@ -19,7 +19,7 @@
 
 1. L’archive originale est hashée puis conservée dans `var/raw/`.
 2. Les samples normalisés et les nuits sont insérés dans SQLite avec déduplication.
-3. Une analyse crée un `analysis_runs`, des `night_features` et des `anomalies` avec paramètres et version de méthode.
+3. Une analyse crée un `analysis_runs`, des `night_features` et des `anomalies` avec paramètres et version de méthode. Le schéma v2 conserve les features de tous les runs avec la clé `(run_id, night_start)`.
 4. Le journal et la météo sont joints au dataset statistique à la demande.
 5. Jinja2 rend les pages ; aucun framework frontend ni CDN n’est requis.
 
@@ -29,11 +29,12 @@
 - Token de session aléatoire ; seul son SHA-256 est en base.
 - Cookies HttpOnly, SameSite=Lax et Secure en production.
 - CSRF sur les formulaires authentifiés et double cookie pour le login.
-- Cinq échecs de connexion avant limitation temporaire.
-- Rôles admin/utilisateur vérifiés côté serveur.
-- CSP, `nosniff`, `X-Frame-Options: DENY` et `Referrer-Policy: no-referrer`.
-- Requêtes SQL paramétrées et échappement Jinja2.
-- Limite de 50 MiB par import et serveur loopback derrière HTTPS.
+- Cinq échecs de connexion par IP avant limitation temporaire et vérification factice pour les utilisateurs inconnus.
+- Rôles admin/utilisateur vérifiés côté serveur et mots de passe de 12 à 256 caractères.
+- CSP sans script, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS en mode Secure et `no-store` sur les pages dynamiques.
+- Requêtes SQL paramétrées et échappement Jinja2, y compris les templates SVG.
+- Limites de 50 MiB par membre, 200 MiB décompressés et 1 000 fichiers par archive.
+- Répertoires `0700` et fichiers de santé/sauvegardes `0600` sur POSIX ; serveur loopback derrière HTTPS.
 
 ## Stockage local
 

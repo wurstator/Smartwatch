@@ -11,10 +11,12 @@ from argon2.exceptions import VerifyMismatchError
 from smartwatch.db import utc_now
 
 PASSWORD_MIN_LENGTH = 12
+PASSWORD_MAX_LENGTH = 256
 SESSION_COOKIE = "smartwatch_session"
 LOGIN_CSRF_COOKIE = "smartwatch_login_csrf"
 
 _password_hasher = PasswordHasher()
+_DUMMY_PASSWORD_HASH = _password_hasher.hash(secrets.token_urlsafe(32))
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,10 +36,14 @@ class SessionData:
 def hash_password(password: str) -> str:
     if len(password) < PASSWORD_MIN_LENGTH:
         raise ValueError(f"Password must contain at least {PASSWORD_MIN_LENGTH} characters")
+    if len(password) > PASSWORD_MAX_LENGTH:
+        raise ValueError(f"Password must contain at most {PASSWORD_MAX_LENGTH} characters")
     return _password_hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return False
     try:
         return _password_hasher.verify(password_hash, password)
     except VerifyMismatchError:
@@ -63,7 +69,10 @@ def authenticate(connection: sqlite3.Connection, username: str, password: str) -
         "SELECT id, username, role, password_hash FROM users WHERE username = ? COLLATE NOCASE",
         (username,),
     ).fetchone()
-    if row is None or not verify_password(row["password_hash"], password):
+    if row is None:
+        verify_password(_DUMMY_PASSWORD_HASH, password)
+        return None
+    if not verify_password(row["password_hash"], password):
         return None
     if _password_hasher.check_needs_rehash(row["password_hash"]):
         connection.execute(
@@ -80,6 +89,8 @@ def _token_hash(token: str) -> str:
 def create_session(
     connection: sqlite3.Connection, user_id: int, session_days: int = 7
 ) -> tuple[str, SessionData]:
+    if not 1 <= session_days <= 365:
+        raise ValueError("session_days must be between 1 and 365")
     token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(24)
     created_at = datetime.now(UTC)

@@ -8,7 +8,7 @@ from typing import Any
 
 from smartwatch.db import utc_now
 
-METHOD_VERSION = "1.0"
+METHOD_VERSION = "1.1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +24,8 @@ class AnalysisParams:
     robust_z_threshold: float = 3.5
     severe_spo2_threshold: float = 88.0
     severe_duration_seconds: float = 300.0
+    hr_min_valid: float = 20.0
+    hr_max_valid: float = 250.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +119,7 @@ def _night_samples(
     start: datetime,
     end: datetime,
     metric_pattern: str,
-    params: AnalysisParams | None = None,
+    valid_range: tuple[float, float] | None = None,
 ) -> tuple[list[Sample], int]:
     rows = connection.execute(
         """
@@ -136,8 +138,8 @@ def _night_samples(
         if sample_end <= sample_start:
             continue
         is_valid = math.isfinite(value)
-        if params is not None:
-            is_valid = is_valid and params.spo2_min_valid <= value <= params.spo2_max_valid
+        if valid_range is not None:
+            is_valid = is_valid and valid_range[0] <= value <= valid_range[1]
         if is_valid:
             valid.append(Sample(sample_start, sample_end, value))
         else:
@@ -145,13 +147,30 @@ def _night_samples(
     return valid, invalid
 
 
+def _valid_summary_hr(value: object, params: AnalysisParams) -> float | None:
+    if not isinstance(value, int | float):
+        return None
+    numeric = float(value)
+    if not math.isfinite(numeric) or not params.hr_min_valid <= numeric <= params.hr_max_valid:
+        return None
+    return numeric
+
+
 def _compute_night(
     connection: sqlite3.Connection, night: sqlite3.Row, params: AnalysisParams
 ) -> dict[str, float | int | str | None]:
     start = _datetime(night["start_ts"])
     end = _datetime(night["end_ts"])
+    if end <= start:
+        raise ValueError(f"Sleep night end must be after start: {night['start_ts']}")
     duration = (end - start).total_seconds()
-    spo2, invalid = _night_samples(connection, start, end, "%spo2%", params)
+    spo2, invalid = _night_samples(
+        connection,
+        start,
+        end,
+        "%spo2%",
+        (params.spo2_min_valid, params.spo2_max_valid),
+    )
     valid_seconds = _covered_seconds(spo2)
     coverage = valid_seconds / duration if duration > 0 else 0.0
     values = [sample.value for sample in spo2]
@@ -164,9 +183,10 @@ def _compute_night(
     )
     observation_hours = valid_seconds / 3600
     severe_seconds = _longest_below(spo2, params.severe_spo2_threshold, params.event_gap_seconds)
-    hr, _ = _night_samples(connection, start, end, "%hr%")
+    hr_range = (params.hr_min_valid, params.hr_max_valid)
+    hr, _ = _night_samples(connection, start, end, "%hr%", hr_range)
     if not hr:
-        hr, _ = _night_samples(connection, start, end, "%heart%")
+        hr, _ = _night_samples(connection, start, end, "%heart%", hr_range)
     hr_values = [sample.value for sample in hr]
     quality = (
         "good"
@@ -198,9 +218,9 @@ def _compute_night(
         "desat4_count": desat4_count,
         "odi4": desat4_count / observation_hours if observation_hours else None,
         "severe_spo2_seconds": severe_seconds,
-        "hr_avg": _weighted_mean(hr) if hr else night["hr_avg"],
-        "hr_min": min(hr_values) if hr_values else night["hr_min"],
-        "hr_max": max(hr_values) if hr_values else night["hr_max"],
+        "hr_avg": (_weighted_mean(hr) if hr else _valid_summary_hr(night["hr_avg"], params)),
+        "hr_min": (min(hr_values) if hr_values else _valid_summary_hr(night["hr_min"], params)),
+        "hr_max": (max(hr_values) if hr_values else _valid_summary_hr(night["hr_max"], params)),
         "wakeups": night["wakeups"],
         "light_s": night["light_s"],
         "deep_s": night["deep_s"],
@@ -324,13 +344,10 @@ def analyze(connection: sqlite3.Connection, params: AnalysisParams | None = None
         for night in features:
             connection.execute(
                 """
-                INSERT INTO night_features(night_start, run_id, features_json, created_at)
+                INSERT INTO night_features(run_id, night_start, features_json, created_at)
                 VALUES (?, ?, ?, ?)
-                ON CONFLICT(night_start) DO UPDATE SET
-                    run_id=excluded.run_id, features_json=excluded.features_json,
-                    created_at=excluded.created_at
                 """,
-                (night["night_start"], run_id, json.dumps(night), utc_now()),
+                (run_id, night["night_start"], json.dumps(night), utc_now()),
             )
         for anomaly in anomalies:
             connection.execute(
@@ -358,7 +375,8 @@ def latest_run_id(connection: sqlite3.Connection) -> int | None:
 
 
 def get_features(connection: sqlite3.Connection, run_id: int | None = None) -> list[dict[str, Any]]:
-    run_id = run_id or latest_run_id(connection)
+    if run_id is None:
+        run_id = latest_run_id(connection)
     if run_id is None:
         return []
     rows = connection.execute(
@@ -370,7 +388,8 @@ def get_features(connection: sqlite3.Connection, run_id: int | None = None) -> l
 def get_anomalies(
     connection: sqlite3.Connection, run_id: int | None = None
 ) -> list[dict[str, Any]]:
-    run_id = run_id or latest_run_id(connection)
+    if run_id is None:
+        run_id = latest_run_id(connection)
     if run_id is None:
         return []
     rows = connection.execute(

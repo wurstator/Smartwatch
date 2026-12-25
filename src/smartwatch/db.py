@@ -1,8 +1,9 @@
+import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -98,10 +99,11 @@ CREATE TABLE IF NOT EXISTS analysis_runs (
     params_json TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS night_features (
-    night_start TEXT PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES analysis_runs(id) ON DELETE CASCADE,
+    night_start TEXT NOT NULL,
     features_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(run_id, night_start)
 );
 CREATE TABLE IF NOT EXISTS anomalies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,26 +137,54 @@ def connect(database_path: Path) -> sqlite3.Connection:
 
 
 def init_db(database_path: Path) -> None:
-    database_path.parent.mkdir(parents=True, exist_ok=True)
+    database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with connect(database_path) as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
             msg = f"Database schema {version} is newer than supported {SCHEMA_VERSION}"
             raise RuntimeError(msg)
-        connection.executescript(SCHEMA)
-        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        connection.execute(
-            """
-            INSERT INTO schema_meta(version)
-            SELECT ? WHERE NOT EXISTS (SELECT 1 FROM schema_meta)
-            """,
-            (SCHEMA_VERSION,),
+        has_v1_features = (
+            version == 1
+            and connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'night_features'"
+            ).fetchone()
         )
+        statements = ["BEGIN IMMEDIATE;"]
+        if has_v1_features:
+            statements.append("ALTER TABLE night_features RENAME TO night_features_v1;")
+        statements.append(SCHEMA)
+        if has_v1_features:
+            statements.append(
+                """
+                INSERT INTO night_features(run_id, night_start, features_json, created_at)
+                SELECT run_id, night_start, features_json, created_at FROM night_features_v1;
+                DROP TABLE night_features_v1;
+                """
+            )
+        statements.extend(
+            (
+                f"PRAGMA user_version = {SCHEMA_VERSION};",
+                "DELETE FROM schema_meta;",
+            )
+        )
+        try:
+            connection.executescript("\n".join(statements))
+            connection.execute("INSERT INTO schema_meta(version) VALUES (?)", (SCHEMA_VERSION,))
+        except Exception:
+            connection.rollback()
+            raise
+    if os.name == "posix":
+        database_path.chmod(0o600)
 
 
 def backup_database(database_path: Path, destination: Path) -> None:
     if database_path.resolve() == destination.resolve():
         raise ValueError("Backup destination must differ from the source database")
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination_parent_existed = destination.parent.exists()
+    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name == "posix" and not destination_parent_existed:
+        destination.parent.chmod(0o700)
     with connect(database_path) as source, sqlite3.connect(destination) as target:
         source.backup(target)
+    if os.name == "posix":
+        destination.chmod(0o600)
