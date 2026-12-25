@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Météo · Smartwatch{% endblock %}
+{% block content %}
+<h1>Météo Open-Meteo</h1>
+{% if request.query_params.get('synced') %}<p class="alert success">{{ request.query_params.get('synced') }} enregistrements horaires synchronisés.</p>{% endif %}
+<section class="card"><h2>Synchronisation</h2><p>Position : {{ settings.latitude }}, {{ settings.longitude }}. <a href="/admin">Modifier dans les paramètres</a>.</p><p>L’archive historique est combinée aux données récentes. Les réponses récentes remplacent les anciennes valeurs à timestamp identique.</p>
+<form method="post" action="/weather/sync" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Jours à synchroniser<input type="number" name="days" min="1" max="92" value="30" required></label><button type="submit">Synchroniser</button></form></section>
+<section class="card"><h2>Cache local</h2><dl class="metrics"><dt>Enregistrements</dt><dd>{{ summary.count }}</dd><dt>Premier timestamp</dt><dd>{{ summary.first or '—' }}</dd><dt>Dernier timestamp</dt><dd>{{ summary.last or '—' }}</dd></dl></section>
+{% endblock %}

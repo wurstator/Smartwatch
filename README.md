@@ -6,7 +6,7 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le socle, l’import Withings, le générateur synthétique, l’analyse nocturne, l’interface web, les comptes et le journal quotidien sont fonctionnels. La météo et les statistiques d’interventions sont en cours d’implémentation.
+Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo et statistiques exploratoires. La documentation de déploiement et les vérifications finales sont en cours.
 
 ## Socle technique
 
@@ -43,6 +43,15 @@ L’import accepte les archives ZIP et les CSV pris en charge, conserve une copi
 
 Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée au lieu d’être interpolée. Voir [la méthode et ses limites](docs/ANALYSIS.md).
 
+## Météo et statistiques
+
+```bash
+uv run smartwatch weather-sync --days 30
+uv run smartwatch stats
+```
+
+La météo Open-Meteo est agrégée sur les horaires de chaque nuit. Les sources `open-meteo-archive` et `open-meteo-forecast` sont distinguées. La page `/stats` rattache les nuits au journal local et présente des comparaisons descriptives ainsi que des modèles HAC lorsqu’au moins 30 observations sont disponibles. Les covariables colinéaires sont écartées et les petits échantillons ne sont pas sur-interprétés.
+
 ## Application web
 
 ```bash
@@ -67,6 +76,8 @@ Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont 
 
 - [Formats et limites des exports Withings](docs/DATA_WITHINGS.md)
 - [Méthode d’analyse et limites](docs/ANALYSIS.md)
+- [Météo Open-Meteo](docs/WEATHER.md)
+- [Statistiques d’interventions](docs/STATISTICS.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 
 ## Confidentialité

@@ -1,6 +1,7 @@
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -84,6 +85,7 @@ def test_user_can_save_journal_but_not_administer(client: TestClient, app: FastA
     assert log["sport_reps"] == 20
     assert log["mask_hours"] == 7.5
     assert client.get("/import").status_code == 403
+    assert client.get("/weather").status_code == 403
     assert client.get("/admin").status_code == 403
 
 
@@ -116,6 +118,9 @@ def test_admin_import_analysis_and_settings(
     assert response.headers["location"].startswith("/?analyzed=")
     assert "Nuits analysées" in client.get("/nights").text
     assert "ODI 3" in client.get("/").text
+    stats = client.get("/stats")
+    assert stats.status_code == 200
+    assert "Interventions et tendances" in stats.text
 
     token = page_csrf(client, "/admin")
     response = client.post(
@@ -156,6 +161,22 @@ def test_admin_can_create_user(client: TestClient, app: FastAPI) -> None:
             "SELECT username, role FROM users WHERE username = 'newuser'"
         ).fetchone()
     assert tuple(row) == ("newuser", "user")
+
+
+def test_weather_sync_route(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    called: dict[str, Any] = {}
+
+    def fake_sync(*args: Any, **kwargs: Any) -> int:
+        called["days"] = kwargs["days"]
+        return 7
+
+    monkeypatch.setattr("smartwatch.web.sync_weather", fake_sync)
+    login(client, "admin")
+    token = page_csrf(client, "/weather")
+    response = client.post("/weather/sync", data={"csrf_token": token, "days": "7"})
+    assert response.status_code == 303, response.text
+    assert response.headers["location"] == "/weather?synced=7"
+    assert called["days"] == 7
 
 
 def test_logout_deletes_session(client: TestClient) -> None:

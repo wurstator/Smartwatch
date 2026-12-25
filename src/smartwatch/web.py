@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated, cast
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +41,8 @@ from smartwatch.settings import (
     save_settings,
     validate_settings,
 )
+from smartwatch.stats import analyze_interventions
+from smartwatch.weather import WeatherError, sync_weather
 
 PACKAGE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -388,6 +391,42 @@ def create_app(config: Config | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return RedirectResponse(f"/?analyzed={run_id}", status_code=303)
+
+    @app.get("/stats")
+    def stats_page(request: Request, connection: Db, session: CurrentSession) -> Response:
+        return render(
+            request,
+            "stats.html",
+            session,
+            report=analyze_interventions(connection, config),
+        )
+
+    @app.get("/weather")
+    def weather_page(request: Request, connection: Db, session: AdminSession) -> Response:
+        summary = connection.execute(
+            """
+            SELECT COUNT(*) AS count, MIN(timestamp) AS first, MAX(timestamp) AS last
+            FROM weather_hourly
+            """
+        ).fetchone()
+        return render(
+            request,
+            "weather.html",
+            session,
+            summary=summary,
+            settings=get_settings(connection, config),
+        )
+
+    @app.post("/weather/sync")
+    async def weather_sync(request: Request, connection: Db, session: AdminSession) -> Response:
+        form = await validated_form(request, session)
+        try:
+            days = int(str(form.get("days", "30")))
+            with httpx.Client(timeout=30, follow_redirects=True) as client:
+                count = sync_weather(connection, config, client, days=days)
+        except (ValueError, WeatherError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return RedirectResponse(f"/weather?synced={count}", status_code=303)
 
     @app.get("/admin")
     def admin_page(request: Request, connection: Db, session: AdminSession) -> Response:

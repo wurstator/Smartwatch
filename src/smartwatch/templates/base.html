@@ -14,7 +14,8 @@
     <a href="/">Tableau de bord</a>
     <a href="/nights">Nuits</a>
     <a href="/journal">Journal</a>
-    {% if user.role == 'admin' %}<a href="/import">Import</a><a href="/admin">Admin</a>{% endif %}
+    <a href="/stats">Stats</a>
+    {% if user.role == 'admin' %}<a href="/import">Import</a><a href="/weather">Météo</a><a href="/admin">Admin</a>{% endif %}
   </nav>
   <div class="session">
     <span>{{ user.username }} · {{ user.role }}</span>

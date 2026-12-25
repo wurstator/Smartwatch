@@ -1,8 +1,10 @@
 import argparse
 import getpass
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
+import httpx
 import uvicorn
 
 from smartwatch.analysis import analyze, get_anomalies, get_features
@@ -11,7 +13,9 @@ from smartwatch.config import Config
 from smartwatch.db import connect, init_db
 from smartwatch.importers import import_file
 from smartwatch.settings import analysis_params
+from smartwatch.stats import analyze_interventions
 from smartwatch.synthetic import generate_synthetic_archive
+from smartwatch.weather import sync_weather
 from smartwatch.web import create_app
 
 
@@ -22,6 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser = subparsers.add_parser("import", help="Import a Withings ZIP or CSV file")
     import_parser.add_argument("path", type=Path)
     subparsers.add_parser("analyze", help="Analyze all imported nights")
+    subparsers.add_parser("stats", help="Print exploratory intervention statistics")
+    weather_parser = subparsers.add_parser("weather-sync", help="Sync Open-Meteo weather")
+    weather_parser.add_argument("--days", type=int, default=30)
     user_parser = subparsers.add_parser("create-user", help="Create an admin or user account")
     user_parser.add_argument("--username", required=True)
     user_parser.add_argument("--role", choices=("admin", "user"), default="user")
@@ -65,6 +72,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Created {user.role} user {user.username}")
     elif args.command == "serve":
         uvicorn.run(create_app(config), host=args.host, port=args.port)
+    elif args.command == "stats":
+        with connect(config.database_path) as connection:
+            report = analyze_interventions(connection, config)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif args.command == "weather-sync":
+        with (
+            connect(config.database_path) as connection,
+            httpx.Client(timeout=30, follow_redirects=True) as client,
+        ):
+            count = sync_weather(connection, config, client, days=args.days)
+        print(f"Synchronized {count} hourly weather records")
     elif args.command == "analyze":
         with connect(config.database_path) as connection:
             run_id = analyze(connection, analysis_params(connection, config))
