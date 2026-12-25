@@ -15,7 +15,7 @@
 {% else %}
 <section class="card">
   <h2>ODI 3 % exploratoire</h2>
-  {{ odi_chart }}
+  {% if odi_chart %}{% with chart=odi_chart %}{% include "_line_chart.html" %}{% endwith %}{% else %}<p class="muted">Pas assez de données pour le graphique.</p>{% endif %}
   <form method="post" action="/analyze"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Recalculer</button></form>
 </section>
 <div class="grid two">

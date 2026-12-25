@@ -83,6 +83,16 @@ La sauvegarde utilise l’API SQLite `backup`, donc elle est cohérente même av
 
 Pour restaurer, arrêter l’application, remplacer `smartwatch.db` par la sauvegarde, restaurer les fichiers bruts si nécessaire, vérifier les permissions puis redémarrer. Cette opération écrase la base actuelle : faire une copie préalable et valider la restauration sur un fichier de test.
 
+## Migration du schéma v2
+
+Le schéma v2 conserve les features de chaque analyse avec la clé `(run_id, night_start)`. Au premier démarrage, `init_db` migre automatiquement une base v1, préserve les features existantes et vérifie la version. Faire une sauvegarde avant toute mise à jour :
+
+```bash
+uv run smartwatch backup --output /var/lib/smartwatch/backups/avant-v2.db
+```
+
+La migration est idempotente. Une base plus récente que celle supportée par l’application est refusée plutôt que modifiée.
+
 ## Mise à jour
 
 Depuis une version validée sur `main` :

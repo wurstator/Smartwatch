@@ -2,7 +2,7 @@
 
 ## Principe
 
-La version 1 de l’analyse privilégie des règles explicables à un modèle opaque. Elle traite chaque ligne de `sleep.csv` comme une nuit et lui associe les samples SpO₂ et cardiaques dont l’intervalle intersecte cette nuit.
+La version 1.1 de l’analyse privilégie des règles explicables à un modèle opaque et filtre les artefacts de fréquence cardiaque hors 20–250 bpm. Elle traite chaque ligne de `sleep.csv` comme une nuit et lui associe les samples SpO₂ et cardiaques dont l’intervalle intersecte cette nuit.
 
 ## Contrôle qualité
 
@@ -37,7 +37,7 @@ Cette approche évite d’entraîner un modèle sur quelques nuits et n’utilis
 
 Chaque alerte enregistre la nuit, le type, la sévérité, le score, un message et un JSON de justificatifs. `severe_desaturation` signale une durée continue sous le seuil configurable ; le message recommande de discuter ce signal avec un professionnel sans poser de diagnostic.
 
-Les paramètres et la version de méthode sont stockés dans `analysis_runs`. Les exécutions précédentes restent disponibles pour audit.
+Les paramètres et la version de méthode sont stockés dans `analysis_runs`. Depuis le schéma v2, les features de toutes les exécutions restent disponibles pour audit avec la clé `(run_id, night_start)`.
 
 ## Validation
 

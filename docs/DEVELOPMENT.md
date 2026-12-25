@@ -14,9 +14,13 @@ uv run ruff check .
 uv run ruff format --check .
 uv run ty check
 uv run pytest
+uv run pytest --cov=smartwatch --cov-report=term-missing --cov-fail-under=85
+uv run bandit -r src -x src/smartwatch/synthetic.py
+uv export --format requirements-txt --no-hashes --no-editable --output-file /tmp/smartwatch-requirements.txt
+uv run pip-audit -r /tmp/smartwatch-requirements.txt
 ```
 
-Ces quatre vérifications doivent passer avant chaque commit. Les hooks Git ne doivent pas être contournés. Avant une livraison, ajouter :
+Ces vérifications doivent passer avant chaque commit. Les hooks Git ne doivent pas être contournés. Avant une livraison, ajouter :
 
 ```bash
 uv build
@@ -24,7 +28,7 @@ uv run smartwatch --help
 sh -n deploy/daily-update.sh
 ```
 
-Le smoke test HTTP doit utiliser une interface loopback, par exemple `127.0.0.1`, jamais une exposition publique du sandbox. Voir [l’architecture](ARCHITECTURE.md) pour la répartition des modules et [le déploiement](DEPLOYMENT.md) pour la VM.
+Le smoke test HTTP doit utiliser une interface loopback, par exemple `127.0.0.1`, jamais une exposition publique du sandbox. Voir [l’architecture](ARCHITECTURE.md), [l’audit sécurité](SECURITY.md) et [le déploiement](DEPLOYMENT.md). L’exclusion Bandit est limitée au fichier de fixtures déterministes `synthetic.py` et documentée dans l’audit.
 
 ## Branches
 
