@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Administration · Smartwatch{% endblock %}
+{% block content %}
+<h1>Administration</h1>
+{% if request.query_params.get('saved') %}<p class="alert success">Paramètres enregistrés.</p>{% endif %}
+{% if request.query_params.get('user_created') %}<p class="alert success">Utilisateur créé.</p>{% endif %}
+<div class="grid two">
+<section class="card"><h2>Paramètres</h2><form method="post" action="/admin/settings" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Fuseau horaire<input name="timezone" value="{{ settings.timezone }}" required></label>
+<div class="grid two"><label>Latitude<input type="number" name="latitude" step="any" value="{{ settings.latitude }}" required></label><label>Longitude<input type="number" name="longitude" step="any" value="{{ settings.longitude }}" required></label></div>
+<label>Couverture SpO₂ minimale (0–1)<input type="number" name="min_coverage" min="0" max="1" step="0.05" value="{{ settings.min_coverage }}" required></label>
+<label>Seuil z robuste<input type="number" name="robust_z_threshold" min="0.1" max="20" step="0.1" value="{{ settings.robust_z_threshold }}" required></label>
+<label>Seuil SpO₂ sévère (%)<input type="number" name="severe_spo2_threshold" min="50" max="100" step="0.1" value="{{ settings.severe_spo2_threshold }}" required></label>
+<label>Durée sévère minimale (s)<input type="number" name="severe_duration_seconds" min="0" step="60" value="{{ settings.severe_duration_seconds }}" required></label>
+<button type="submit">Enregistrer</button></form></section>
+<section class="card"><h2>Créer un utilisateur</h2><form method="post" action="/admin/users" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Identifiant<input name="username" required maxlength="64" pattern="[A-Za-z0-9_.-]+"></label>
+<label>Mot de passe<input type="password" name="password" minlength="12" required autocomplete="new-password"></label>
+<label>Rôle<select name="role"><option value="user">Utilisateur</option><option value="admin">Admin</option></select></label>
+<button type="submit">Créer</button></form>
+<h2>Comptes</h2><table><thead><tr><th>Identifiant</th><th>Rôle</th><th>Créé le</th></tr></thead><tbody>{% for account in users %}<tr><td>{{ account.username }}</td><td>{{ account.role }}</td><td>{{ account.created_at[:10] }}</td></tr>{% endfor %}</tbody></table></section>
+</div>
+{% endblock %}

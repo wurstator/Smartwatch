@@ -29,6 +29,12 @@ start,duration,value
 
 Chaque valeur s’applique pendant la durée correspondante. Les durées sont cumulées à partir de `start`. L’import doit vérifier que les deux tableaux ont la même longueur et conserver les trous plutôt que les interpoler silencieusement.
 
+## Import implémenté
+
+La commande `uv run smartwatch import <fichier>` prend en charge `sleep.csv`, les fichiers `raw_*.csv` au format `start,duration,value`, ainsi que `weight.csv`, `activity.csv`, `spo2.csv`, `temperature.csv`, `calories.csv` et `height.csv` lorsque leurs en-têtes correspondent aux alias documentés dans le code. Les autres fichiers sont signalés sans être importés. `account.csv` et `user.csv` sont ignorés.
+
+Les timestamps ISO avec fuseau sont convertis en UTC. Pour les timestamps sans fuseau, `SMARTWATCH_TIMEZONE` est utilisé. L’empreinte SHA-256 de l’archive évite les doubles imports et une clé de déduplication évite les samples identiques dans des exports qui se chevauchent.
+
 ## Limites
 
 - La SpO₂ nocturne du Respiratory Scan peut être intégrée à un résultat dans l’application Withings sans produire de mesure autonome dans l’export.

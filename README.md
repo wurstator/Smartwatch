@@ -6,12 +6,12 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le dépôt est en cours de construction. Cette version initiale contient le socle de développement et la documentation des formats Withings.
+Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd.
 
 ## Socle technique
 
 - Python 3.12 et [uv](https://docs.astral.sh/uv/) ;
-- FastAPI, Jinja2 et SQLite pour l’application à venir ;
+- FastAPI, Jinja2 et SQLite pour l’application web ;
 - pandas, NumPy et statsmodels pour les analyses ;
 - Ruff, ty et pytest à chaque commit.
 
@@ -25,17 +25,69 @@ uv run ruff format --check .
 uv run ty check
 ```
 
+## Import et données synthétiques
+
+```bash
+uv run smartwatch init-db
+uv run smartwatch import /chemin/vers/export-withings.zip
+uv run smartwatch generate-synthetic var/synthetic.zip --nights 14 --scenario mixed --seed 42
+uv run smartwatch import var/synthetic.zip
+uv run smartwatch analyze
+```
+
+L’import accepte les archives ZIP et les CSV pris en charge, conserve une copie brute dans `var/raw/` et ignore une archive déjà importée. Les scénarios synthétiques disponibles sont `normal`, `desaturation`, `artifacts`, `missing` et `mixed`.
+
+## Analyse nocturne
+
+`uv run smartwatch analyze` calcule la couverture SpO₂, les artefacts exclus, les désaturations à 3/4 %, un ODI exploratoire, le temps sous 90 % et plusieurs indicateurs cardiaques et du sommeil. Les alertes comparent chaque nuit aux nuits précédentes avec une médiane et un MAD. Elles affichent leur règle et leurs justificatifs.
+
+Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée au lieu d’être interpolée. Voir [la méthode et ses limites](docs/ANALYSIS.md).
+
+## Météo et statistiques
+
+```bash
+uv run smartwatch weather-sync --days 30
+uv run smartwatch stats
+```
+
+La météo Open-Meteo est agrégée sur les horaires de chaque nuit. Les sources `open-meteo-archive` et `open-meteo-forecast` sont distinguées. La page `/stats` rattache les nuits au journal local et présente des comparaisons descriptives ainsi que des modèles HAC lorsqu’au moins 30 observations sont disponibles. Les covariables colinéaires sont écartées et les petits échantillons ne sont pas sur-interprétés.
+
+## Application web
+
+```bash
+uv run smartwatch create-user --username admin --role admin
+uv run smartwatch create-user --username alice --role user
+uv run smartwatch serve
+```
+
+Le serveur écoute par défaut sur `127.0.0.1:8000`. Les mots de passe sont saisis sans être visibles et doivent contenir au moins 12 caractères. L’admin gère les imports, les comptes et les paramètres ; l’utilisateur saisit son journal, consulte les nuits et peut relancer l’analyse.
+
+Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont stockés. Les formulaires sont protégés contre le CSRF et les connexions sont temporairement limitées après cinq échecs. En production, placer le serveur loopback derrière HTTPS et définir `SMARTWATCH_COOKIE_SECURE=true`.
+
+## Sauvegarde et déploiement
+
+```bash
+uv run smartwatch backup
+```
+
+La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` par défaut. Le répertoire `deploy/` contient le service web loopback, un timer quotidien et un exemple Caddy. Suivre le [guide de déploiement](docs/DEPLOYMENT.md) pour la VM, HTTPS, les sauvegardes externes et les mises à jour.
+
 ## Organisation Git
 
 - `main` contient la production ;
 - `dev` contient l’intégration ;
 - les branches de fonctionnalité partent de `dev` et y sont fusionnées avec `--no-ff` ;
 - le README est mis à jour avec chaque changement significatif ;
-- les commits utilisent l’identité `Prof. Taborgnaud`, sans co-auteur.
+- les commits utilisent l’identité `Anna & Robbie`, sans co-auteur.
 
 ## Documentation
 
+- [Architecture et sécurité](docs/ARCHITECTURE.md)
 - [Formats et limites des exports Withings](docs/DATA_WITHINGS.md)
+- [Méthode d’analyse et limites](docs/ANALYSIS.md)
+- [Météo Open-Meteo](docs/WEATHER.md)
+- [Statistiques d’interventions](docs/STATISTICS.md)
+- [Déploiement et exploitation](docs/DEPLOYMENT.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 
 ## Confidentialité

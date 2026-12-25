@@ -1,0 +1,393 @@
+import json
+import math
+import sqlite3
+import statistics
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from smartwatch.db import utc_now
+
+METHOD_VERSION = "1.0"
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisParams:
+    spo2_min_valid: float = 50.0
+    spo2_max_valid: float = 100.0
+    min_coverage: float = 0.5
+    min_valid_samples: int = 10
+    min_event_seconds: float = 60.0
+    event_gap_seconds: float = 120.0
+    baseline_nights: int = 28
+    min_baseline_nights: int = 7
+    robust_z_threshold: float = 3.5
+    severe_spo2_threshold: float = 88.0
+    severe_duration_seconds: float = 300.0
+
+
+@dataclass(frozen=True, slots=True)
+class Sample:
+    start: datetime
+    end: datetime
+    value: float
+
+
+def _datetime(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+def _covered_seconds(samples: list[Sample]) -> float:
+    if not samples:
+        return 0.0
+    intervals = sorted((sample.start, sample.end) for sample in samples)
+    total = 0.0
+    current_start, current_end = intervals[0]
+    for start, end in intervals[1:]:
+        if start <= current_end:
+            current_end = max(current_end, end)
+        else:
+            total += (current_end - current_start).total_seconds()
+            current_start, current_end = start, end
+    return total + (current_end - current_start).total_seconds()
+
+
+def _weighted_mean(samples: list[Sample]) -> float | None:
+    duration = sum((sample.end - sample.start).total_seconds() for sample in samples)
+    if duration <= 0:
+        return None
+    return (
+        sum(sample.value * (sample.end - sample.start).total_seconds() for sample in samples)
+        / duration
+    )
+
+
+def _desaturation_events(
+    samples: list[Sample], baseline: float, drop: float, params: AnalysisParams
+) -> tuple[int, float]:
+    events: list[tuple[datetime, datetime]] = []
+    current_start: datetime | None = None
+    current_end: datetime | None = None
+    for sample in samples:
+        flagged = sample.value <= baseline - drop
+        if flagged:
+            if (
+                current_start is None
+                or current_end is None
+                or sample.start > current_end + timedelta(seconds=params.event_gap_seconds)
+            ):
+                if current_start is not None and current_end is not None:
+                    events.append((current_start, current_end))
+                current_start = sample.start
+            current_end = sample.end
+        elif current_start is not None and current_end is not None:
+            events.append((current_start, current_end))
+            current_start = None
+            current_end = None
+    if current_start is not None and current_end is not None:
+        events.append((current_start, current_end))
+    durations = [(end - start).total_seconds() for start, end in events]
+    accepted = [duration for duration in durations if duration >= params.min_event_seconds]
+    return len(accepted), sum(accepted)
+
+
+def _longest_below(samples: list[Sample], threshold: float, gap_seconds: float) -> float:
+    longest = 0.0
+    current_start: datetime | None = None
+    current_end: datetime | None = None
+    for sample in samples:
+        if sample.value <= threshold:
+            if current_start is None or current_end is None:
+                current_start = sample.start
+            elif sample.start > current_end + timedelta(seconds=gap_seconds):
+                longest = max(longest, (current_end - current_start).total_seconds())
+                current_start = sample.start
+            current_end = sample.end
+        elif current_start is not None and current_end is not None:
+            longest = max(longest, (current_end - current_start).total_seconds())
+            current_start = None
+            current_end = None
+    if current_start is not None and current_end is not None:
+        longest = max(longest, (current_end - current_start).total_seconds())
+    return longest
+
+
+def _night_samples(
+    connection: sqlite3.Connection,
+    start: datetime,
+    end: datetime,
+    metric_pattern: str,
+    params: AnalysisParams | None = None,
+) -> tuple[list[Sample], int]:
+    rows = connection.execute(
+        """
+        SELECT start_ts, end_ts, value FROM samples
+        WHERE metric LIKE ? AND start_ts < ? AND end_ts > ?
+        ORDER BY start_ts
+        """,
+        (metric_pattern, end.isoformat(), start.isoformat()),
+    ).fetchall()
+    valid: list[Sample] = []
+    invalid = 0
+    for row in rows:
+        value = float(row["value"])
+        sample_start = max(start, _datetime(row["start_ts"]))
+        sample_end = min(end, _datetime(row["end_ts"]))
+        if sample_end <= sample_start:
+            continue
+        is_valid = math.isfinite(value)
+        if params is not None:
+            is_valid = is_valid and params.spo2_min_valid <= value <= params.spo2_max_valid
+        if is_valid:
+            valid.append(Sample(sample_start, sample_end, value))
+        else:
+            invalid += 1
+    return valid, invalid
+
+
+def _compute_night(
+    connection: sqlite3.Connection, night: sqlite3.Row, params: AnalysisParams
+) -> dict[str, float | int | str | None]:
+    start = _datetime(night["start_ts"])
+    end = _datetime(night["end_ts"])
+    duration = (end - start).total_seconds()
+    spo2, invalid = _night_samples(connection, start, end, "%spo2%", params)
+    valid_seconds = _covered_seconds(spo2)
+    coverage = valid_seconds / duration if duration > 0 else 0.0
+    values = [sample.value for sample in spo2]
+    baseline = statistics.median(values) if values else None
+    desat3_count, desat3_seconds = (
+        _desaturation_events(spo2, baseline, 3.0, params) if baseline is not None else (0, 0.0)
+    )
+    desat4_count, _ = (
+        _desaturation_events(spo2, baseline, 4.0, params) if baseline is not None else (0, 0.0)
+    )
+    observation_hours = valid_seconds / 3600
+    severe_seconds = _longest_below(spo2, params.severe_spo2_threshold, params.event_gap_seconds)
+    hr, _ = _night_samples(connection, start, end, "%hr%")
+    if not hr:
+        hr, _ = _night_samples(connection, start, end, "%heart%")
+    hr_values = [sample.value for sample in hr]
+    quality = (
+        "good"
+        if coverage >= params.min_coverage and len(spo2) >= params.min_valid_samples
+        else "low"
+    )
+    return {
+        "night_start": night["start_ts"],
+        "night_end": night["end_ts"],
+        "duration_s": duration,
+        "spo2_valid_samples": len(spo2),
+        "spo2_invalid_samples": invalid,
+        "spo2_valid_seconds": valid_seconds,
+        "spo2_coverage": coverage,
+        "spo2_quality": quality,
+        "spo2_mean": _weighted_mean(spo2),
+        "spo2_median": baseline,
+        "spo2_min": min(values) if values else None,
+        "spo2_max": max(values) if values else None,
+        "spo2_std": statistics.pstdev(values) if len(values) > 1 else None,
+        "spo2_t90_pct": (
+            100 * _covered_seconds([sample for sample in spo2 if sample.value < 90]) / valid_seconds
+            if valid_seconds
+            else None
+        ),
+        "desat3_count": desat3_count,
+        "desat3_seconds": desat3_seconds,
+        "odi3": desat3_count / observation_hours if observation_hours else None,
+        "desat4_count": desat4_count,
+        "odi4": desat4_count / observation_hours if observation_hours else None,
+        "severe_spo2_seconds": severe_seconds,
+        "hr_avg": _weighted_mean(hr) if hr else night["hr_avg"],
+        "hr_min": min(hr_values) if hr_values else night["hr_min"],
+        "hr_max": max(hr_values) if hr_values else night["hr_max"],
+        "wakeups": night["wakeups"],
+        "light_s": night["light_s"],
+        "deep_s": night["deep_s"],
+        "rem_s": night["rem_s"],
+        "awake_s": night["awake_s"],
+    }
+
+
+def _robust_score(
+    value: float, history: list[float], direction: int, min_delta: float, z_threshold: float
+) -> float:
+    median = statistics.median(history)
+    mad = statistics.median(abs(item - median) for item in history)
+    scale = 1.4826 * mad
+    difference = (value - median) * direction
+    if scale > 0:
+        score = difference / scale
+        return score if score >= z_threshold else 0.0
+    outside = (direction > 0 and value > max(history)) or (direction < 0 and value < min(history))
+    if outside and difference >= min_delta:
+        return difference / min_delta
+    return 0.0
+
+
+def _detect_anomalies(
+    features: list[dict[str, float | int | str | None]], params: AnalysisParams
+) -> list[dict[str, Any]]:
+    anomalies: list[dict[str, object]] = []
+    rules = (
+        ("personal_odi3", "odi3", 1, 0.1, "ODI 3 %"),
+        ("personal_t90", "spo2_t90_pct", 1, 1.0, "temps sous 90 %"),
+        ("personal_wakeups", "wakeups", 1, 2.0, "réveils"),
+        ("personal_spo2_min", "spo2_min", -1, 2.0, "SpO₂ minimale"),
+    )
+    for index, night in enumerate(features):
+        night_start = str(night["night_start"])
+        if night["spo2_quality"] == "low":
+            anomalies.append(
+                {
+                    "night_start": night_start,
+                    "kind": "data_quality",
+                    "severity": "warning",
+                    "score": night["spo2_coverage"],
+                    "message": (
+                        "Couverture SpO₂ insuffisante : interpréter cette nuit avec prudence."
+                    ),
+                    "details": {
+                        "coverage": night["spo2_coverage"],
+                        "valid_samples": night["spo2_valid_samples"],
+                        "invalid_samples": night["spo2_invalid_samples"],
+                    },
+                }
+            )
+        severe_seconds = float(night["severe_spo2_seconds"] or 0)
+        if severe_seconds >= params.severe_duration_seconds:
+            anomalies.append(
+                {
+                    "night_start": night_start,
+                    "kind": "severe_desaturation",
+                    "severity": "critical",
+                    "score": severe_seconds,
+                    "message": (
+                        f"SpO₂ ≤ {params.severe_spo2_threshold:g} % pendant "
+                        f"{severe_seconds / 60:.1f} min : signal à discuter avec un professionnel."
+                    ),
+                    "details": {"threshold": params.severe_spo2_threshold},
+                }
+            )
+        history_nights = features[max(0, index - params.baseline_nights) : index]
+        for kind, metric, direction, min_delta, label in rules:
+            value = night[metric]
+            if not isinstance(value, int | float):
+                continue
+            history: list[float] = []
+            for item in history_nights:
+                historical_value = item[metric]
+                if (
+                    item["spo2_quality"] == "good"
+                    and isinstance(historical_value, int | float)
+                    and math.isfinite(float(historical_value))
+                ):
+                    history.append(float(historical_value))
+            if len(history) < params.min_baseline_nights:
+                continue
+            score = _robust_score(
+                float(value), history, direction, min_delta, params.robust_z_threshold
+            )
+            if score > 0:
+                baseline = statistics.median(history)
+                anomalies.append(
+                    {
+                        "night_start": night_start,
+                        "kind": kind,
+                        "severity": "warning",
+                        "score": score,
+                        "message": (
+                            f"{label} inhabituel par rapport aux {len(history)} nuits précédentes "
+                            f"(valeur {value:.2f}, médiane {baseline:.2f})."
+                        ),
+                        "details": {"metric": metric, "baseline_median": baseline},
+                    }
+                )
+    return anomalies
+
+
+def analyze(connection: sqlite3.Connection, params: AnalysisParams | None = None) -> int:
+    params = params or AnalysisParams()
+    nights = connection.execute("SELECT * FROM sleep_nights ORDER BY start_ts").fetchall()
+    if not nights:
+        raise ValueError("No sleep nights available")
+    features = [_compute_night(connection, night, params) for night in nights]
+    anomalies = _detect_anomalies(features, params)
+    with connection:
+        cursor = connection.execute(
+            "INSERT INTO analysis_runs(created_at, method_version, params_json) VALUES (?, ?, ?)",
+            (utc_now(), METHOD_VERSION, json.dumps(asdict(params))),
+        )
+        if cursor.lastrowid is None:
+            raise RuntimeError("Could not create analysis run")
+        run_id = cursor.lastrowid
+        for night in features:
+            connection.execute(
+                """
+                INSERT INTO night_features(night_start, run_id, features_json, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(night_start) DO UPDATE SET
+                    run_id=excluded.run_id, features_json=excluded.features_json,
+                    created_at=excluded.created_at
+                """,
+                (night["night_start"], run_id, json.dumps(night), utc_now()),
+            )
+        for anomaly in anomalies:
+            connection.execute(
+                """
+                INSERT INTO anomalies(
+                    run_id, night_start, kind, severity, score, message, details_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    anomaly["night_start"],
+                    anomaly["kind"],
+                    anomaly["severity"],
+                    anomaly["score"],
+                    anomaly["message"],
+                    json.dumps(anomaly["details"]),
+                ),
+            )
+    return run_id
+
+
+def latest_run_id(connection: sqlite3.Connection) -> int | None:
+    row = connection.execute("SELECT MAX(id) AS id FROM analysis_runs").fetchone()
+    return int(row["id"]) if row["id"] is not None else None
+
+
+def get_features(connection: sqlite3.Connection, run_id: int | None = None) -> list[dict[str, Any]]:
+    run_id = run_id or latest_run_id(connection)
+    if run_id is None:
+        return []
+    rows = connection.execute(
+        "SELECT features_json FROM night_features WHERE run_id = ? ORDER BY night_start", (run_id,)
+    ).fetchall()
+    return [json.loads(row["features_json"]) for row in rows]
+
+
+def get_anomalies(
+    connection: sqlite3.Connection, run_id: int | None = None
+) -> list[dict[str, Any]]:
+    run_id = run_id or latest_run_id(connection)
+    if run_id is None:
+        return []
+    rows = connection.execute(
+        """
+        SELECT night_start, kind, severity, score, message, details_json
+        FROM anomalies WHERE run_id = ? ORDER BY night_start DESC, id DESC
+        """,
+        (run_id,),
+    ).fetchall()
+    return [
+        {
+            "night_start": row["night_start"],
+            "kind": row["kind"],
+            "severity": row["severity"],
+            "score": row["score"],
+            "message": row["message"],
+            "details": json.loads(row["details_json"]),
+        }
+        for row in rows
+    ]
