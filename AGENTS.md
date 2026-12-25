@@ -6,7 +6,7 @@
 - Exécuter `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check` et `uv run pytest` avant chaque commit.
 - Mettre à jour le README et la documentation concernée à chaque changement significatif.
 - `main` est la production, `dev` l’intégration. Fusionner les fonctionnalités dans `dev` avec `--no-ff`.
-- Auteur des commits : `Prof. Taborgnaud`, sans co-auteur ni identité Mistral.
+- Auteur des commits : `Anna & Robbie`, sans co-auteur.
 - L’analyse est un outil de suivi personnel, pas un diagnostic médical. Ne pas présenter une désaturation isolée comme une apnée avérée ni une importance de modèle comme un effet causal.
 - Conserver les données brutes, distinguer zéro/absent/invalide et rendre les imports idempotents.
 - Privilégier les changements petits, les tests ciblés et une interface web simple.
