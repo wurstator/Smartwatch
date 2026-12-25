@@ -13,7 +13,13 @@ La source `open-meteo-archive` est distinguée de `open-meteo-forecast`. Une syn
 
 ## Utilisation
 
-Le dataset statistique agrège les heures comprises entre le début et la fin de chaque nuit : moyenne de température et d’humidité, somme des précipitations lorsqu’au moins une mesure existe. Sans mesure de précipitations, le résultat reste absent plutôt que de devenir zéro.
+Le dataset statistique sélectionne les heures dans l’intervalle `[début de nuit, fin de nuit[`. Il publie :
+
+- `weather_hours` : nombre d’enregistrements horaires disponibles ;
+- `weather_coverage` : ce nombre divisé par la durée de la nuit en heures ;
+- moyenne de température et d’humidité, somme des précipitations.
+
+Les agrégats ne sont calculés que si `weather_coverage >= 0.5`. Une seule heure sur une nuit de huit heures donne une couverture de 0,125 et des agrégats manquants. Huit heures disponibles donnent une couverture de 1. En dessous du seuil, température, humidité et précipitations restent `None`/NaN. Une valeur météorologique absente n’est jamais transformée en zéro.
 
 La synchronisation peut être lancée depuis `/weather` par un admin ou planifiée avec cron/systemd. En cas d’erreur réseau ou de réponse invalide, l’erreur est affichée et les anciennes données restent disponibles.
 

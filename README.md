@@ -6,7 +6,7 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd. Une passe approfondie de tests, fuzzing et audit sécurité a corrigé les défauts détectés.
+Le MVP est fonctionnel : import Withings, données synthétiques, analyse nocturne, interface web, comptes, journal, météo, statistiques exploratoires, sauvegarde et déploiement systemd. Des passes approfondies de tests, fuzzing, audit sécurité et validation statistique ont corrigé les défauts détectés.
 
 ## Socle technique
 
@@ -41,9 +41,9 @@ L’import accepte les archives ZIP et les CSV pris en charge, conserve une copi
 
 ## Analyse nocturne
 
-`uv run smartwatch analyze` calcule la couverture SpO₂, les artefacts exclus, les désaturations à 3/4 %, un ODI exploratoire, le temps sous 90 % et plusieurs indicateurs cardiaques et du sommeil. Les alertes comparent chaque nuit aux nuits précédentes avec une médiane et un MAD. Elles affichent leur règle et leurs justificatifs.
+`uv run smartwatch analyze` calcule la couverture SpO₂, les artefacts exclus, les désaturations à 3/4 %, un ODI exploratoire, le temps sous 90 % et plusieurs indicateurs cardiaques et du sommeil. La méthode 2.0 normalise les chevauchements et pondère les indicateurs par leur durée ; les événements utilisent un Q3 distinct de la médiane. Les alertes comparent chaque nuit de bonne qualité aux nuits précédentes avec une médiane et un MAD, et affichent leur règle et leurs justificatifs.
 
-Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée au lieu d’être interpolée. Voir [la méthode et ses limites](docs/ANALYSIS.md).
+Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée sans alerte physiologique et ses trous ne sont pas interpolés. Voir [la méthode et ses limites](docs/ANALYSIS.md).
 
 ## Météo et statistiques
 
@@ -52,7 +52,7 @@ uv run smartwatch weather-sync --days 30
 uv run smartwatch stats
 ```
 
-La météo Open-Meteo est agrégée sur les horaires de chaque nuit. Les sources `open-meteo-archive` et `open-meteo-forecast` sont distinguées. La page `/stats` rattache les nuits au journal local et présente des comparaisons descriptives ainsi que des modèles HAC lorsqu’au moins 30 observations sont disponibles. Les covariables colinéaires sont écartées et les petits échantillons ne sont pas sur-interprétés.
+La météo Open-Meteo n’est agrégée que si au moins 50 % des heures de la nuit sont disponibles. Les sources `open-meteo-archive` et `open-meteo-forecast` sont distinguées. La page `/stats` rattache les nuits au journal local et présente des comparaisons descriptives ainsi que des modèles OLS robustes HC3 avec distribution de Student lorsqu’au moins 30 observations sont disponibles. Une correction de Holm est appliquée à tous les modèles affichés. Les covariables colinéaires sont écartées et les associations ne sont pas des effets causaux.
 
 ## Application web
 
@@ -76,9 +76,9 @@ La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` p
 
 ## Validation et sécurité
 
-La suite couvre les migrations, imports hostiles, fuzzing, permissions, authentification, CSRF, XSS et parcours de bout en bout. Les pages dynamiques sont en `no-store`, les graphiques sont auto-échappés et les fichiers de santé locaux sont en `0600` dans des répertoires `0700` sur POSIX. Le schéma v2 conserve l’historique de toutes les analyses.
+La suite couvre les migrations, imports hostiles, fuzzing, permissions, authentification, CSRF, XSS et parcours de bout en bout. Elle vérifie aussi les calculs par cas calculés à la main, les chevauchements, les données manquantes, les simulations étiquetées, la confusion temporelle et les faux positifs avec correction de Holm. Les pages dynamiques sont en `no-store`, les graphiques sont auto-échappés et les fichiers de santé locaux sont en `0600` dans des répertoires `0700` sur POSIX. Le schéma v2 conserve l’historique de toutes les analyses.
 
-Voir [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts corrigés, les commandes Bandit/pip-audit, le benchmark de 180 nuits et les risques résiduels.
+Voir [la validation des analyses](docs/VALIDATION.md) pour les protocoles et résultats exacts, et [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts corrigés, les commandes Bandit/pip-audit, le benchmark de 180 nuits et les risques résiduels.
 
 ## Organisation Git
 
@@ -96,6 +96,7 @@ Voir [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts c
 - [Méthode d’analyse et limites](docs/ANALYSIS.md)
 - [Météo Open-Meteo](docs/WEATHER.md)
 - [Statistiques d’interventions](docs/STATISTICS.md)
+- [Validation des analyses](docs/VALIDATION.md)
 - [Déploiement et exploitation](docs/DEPLOYMENT.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 

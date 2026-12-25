@@ -23,6 +23,8 @@ Les APIs GitHub Code Scanning et Secret Scanning ont refusé l’accès avec **H
 - Nuits invalides rejetées aussi lors d’une insertion directe en base.
 - Schéma SQLite v2 : clé `(run_id, night_start)` pour conserver l’historique des features au lieu de l’écraser.
 - Migration v1→v2 testée, idempotente et sans perte des features existantes.
+- Méthode 2.0 : chevauchements normalisés, indicateurs pondérés par la durée et alertes physiologiques désactivées sur couverture insuffisante.
+- Statistiques : couverture météo minimale, résultats subjectifs non filtrés par la SpO₂, erreurs HC3/Student et correction de Holm. Voir [la validation des analyses](VALIDATION.md).
 
 ### Authentification et web
 
@@ -43,12 +45,12 @@ Les APIs GitHub Code Scanning et Secret Scanning ont refusé l’accès avec **H
 
 ## Vérifications obtenues
 
-- **76 tests** passent, incluant migrations, fuzzing, sécurité et parcours web.
-- Parcours HTTP réel validé avec Uvicorn sur loopback : login, import, analyse, SVG, nuits, statistiques, journal, schéma v2 et permissions.
-- Couverture mesurée : **93,08 %** ; la CI impose un minimum de 85 %.
+- **89 tests** passent, incluant migrations, fuzzing, sécurité, parcours web, cas analytiques calculés à la main et simulations statistiques.
+- Parcours HTTP réel validé avec Uvicorn sur `127.0.0.1` : login, import de 40 nuits, analyse 2.0, dashboard, nuits et statistiques avec six modèles estimés et champs Holm.
+- Couverture mesurée : **93,07 %** ; la CI impose un minimum de 85 %.
 - `pip-audit` : aucune vulnérabilité connue dans les dépendances exportées.
-- Bandit : plus aucun finding moyen ou élevé. Reste uniquement `B311` sur `random.Random` dans `synthetic.py`.
-- Benchmark de 180 nuits : 259 946 samples, environ 25 s pour génération, import, analyse, statistiques et sauvegarde, avec 223 Mo de RSS maximal et une base de 87 MiB.
+- Bandit : aucun finding sur le périmètre CI. Hors exclusion du générateur de fixtures, le finding `B311` documenté ci-dessous reste limité à `random.Random` dans `synthetic.py`.
+- Benchmark actuel de 180 nuits : 259 946 samples, 71–73 s pour génération, import, analyse, statistiques et sauvegarde, avec 200 MiB de RSS maximal et une base de 86,8 MiB. Le profil détaillé attribue environ 60 s à l’import, 10 s à l’analyse, 1,2 s à la sauvegarde et 0,5 s à la génération.
 
 `B311` est accepté uniquement pour le générateur synthétique : `random.Random(seed)` produit des fixtures déterministes et n’est jamais utilisé pour un token, une session, un mot de passe ou une décision de sécurité. La CI exclut uniquement `src/smartwatch/synthetic.py` et échoue sur tout finding dans les autres fichiers.
 
@@ -68,4 +70,5 @@ uv run pip-audit -r /tmp/smartwatch-requirements.txt
 - Les imports sont réservés à l’admin, mais un administrateur malveillant reste un acteur de confiance. Les limites réduisent les dénis de service accidentels sans constituer une sandbox antivirus.
 - Les sauvegardes doivent être chiffrées et copiées hors de la VM ; les permissions POSIX ne protègent pas contre un administrateur de la machine.
 - Les variantes réelles de la ScanWatch 2 doivent encore être validées avec un export anonymisé.
-- Les données synthétiques valident le logiciel, pas la performance clinique de détection de l’apnée.
+- Le benchmark précédent était d’environ 25 s ; l’écart actuel est dominé par un import mesuré à 60 s et peut dépendre du stockage du sandbox. Re-mesurer l’I/O sur la VM cible avant de tirer des conclusions de capacité.
+- Les données synthétiques valident le logiciel, pas la performance clinique de détection de l’apnée. Les protocoles et limites statistiques sont détaillés dans [Validation des analyses](VALIDATION.md).

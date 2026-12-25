@@ -10,7 +10,7 @@
 - `auth.py` : hash Argon2id, utilisateurs et sessions opaques.
 - `journal.py` : validation et upsert du journal quotidien.
 - `weather.py` : client Open-Meteo et cache horaire.
-- `stats.py` : jointure nuit/jour, descriptives et modèles HAC.
+- `stats.py` : jointure nuit/jour, descriptives, modèles HC3/Student et correction de Holm.
 - `settings.py` : paramètres persistants et paramètres d’analyse.
 - `web.py` : routes FastAPI, droits, CSRF et rendu Jinja2.
 - `cli.py` : commandes d’administration et serveur loopback.
