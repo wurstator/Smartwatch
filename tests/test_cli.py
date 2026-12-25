@@ -14,7 +14,9 @@ def test_generate_and_import_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert main(["generate-synthetic", str(archive), "--nights", "2", "--scenario", "normal"]) == 0
     assert main(["import", str(archive)]) == 0
     assert main(["import", str(archive)]) == 0
+    assert main(["analyze"]) == 0
 
     with connect(tmp_path / "data" / "smartwatch.db") as connection:
         assert connection.execute("SELECT COUNT(*) FROM sleep_nights").fetchone()[0] == 2
         assert connection.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0] == 1

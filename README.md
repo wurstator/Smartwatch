@@ -6,7 +6,7 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le socle, l’import Withings et le générateur synthétique sont fonctionnels. L’analyse, l’interface web et le journal sont en cours d’implémentation.
+Le socle, l’import Withings, le générateur synthétique et la première analyse nocturne sont fonctionnels. L’interface web et le journal sont en cours d’implémentation.
 
 ## Socle technique
 
@@ -32,9 +32,16 @@ uv run smartwatch init-db
 uv run smartwatch import /chemin/vers/export-withings.zip
 uv run smartwatch generate-synthetic var/synthetic.zip --nights 14 --scenario mixed --seed 42
 uv run smartwatch import var/synthetic.zip
+uv run smartwatch analyze
 ```
 
 L’import accepte les archives ZIP et les CSV pris en charge, conserve une copie brute dans `var/raw/` et ignore une archive déjà importée. Les scénarios synthétiques disponibles sont `normal`, `desaturation`, `artifacts`, `missing` et `mixed`.
+
+## Analyse nocturne
+
+`uv run smartwatch analyze` calcule la couverture SpO₂, les artefacts exclus, les désaturations à 3/4 %, un ODI exploratoire, le temps sous 90 % et plusieurs indicateurs cardiaques et du sommeil. Les alertes comparent chaque nuit aux nuits précédentes avec une médiane et un MAD. Elles affichent leur règle et leurs justificatifs.
+
+Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée au lieu d’être interpolée. Voir [la méthode et ses limites](docs/ANALYSIS.md).
 
 ## Organisation Git
 
@@ -47,6 +54,7 @@ L’import accepte les archives ZIP et les CSV pris en charge, conserve une copi
 ## Documentation
 
 - [Formats et limites des exports Withings](docs/DATA_WITHINGS.md)
+- [Méthode d’analyse et limites](docs/ANALYSIS.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 
 ## Confidentialité
