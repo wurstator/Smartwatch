@@ -39,7 +39,7 @@ def _dataset(rows: int = 80) -> pd.DataFrame:
     )
 
 
-def test_intervention_summary_and_hac_model() -> None:
+def test_intervention_summary_and_robust_model() -> None:
     dataset = _dataset()
     summary = next(
         item for item in intervention_summaries(dataset) if item["exposure"] == "mask_used"
@@ -54,6 +54,8 @@ def test_intervention_summary_and_hac_model() -> None:
     assert model["n"] == 80
     assert model["coefficient"] < -1
     assert model["p_value"] < 0.05
+    assert model["reject_holm_05"] is True
+    assert "HC3" in model["warning"]
     assert "pas un effet causal" in model["warning"]
 
 
@@ -86,7 +88,9 @@ def test_dataset_joins_nights_logs_and_weather(
     assert len(dataset) == 2
     assert dataset.iloc[0]["log_date"] == "2025-01-02"
     assert dataset.iloc[0]["mask_used"] == 1
-    assert dataset.iloc[0]["temperature_c"] == 12
-    assert dataset.iloc[0]["precipitation_mm"] == 0
+    assert dataset.iloc[0]["weather_coverage"] == 0.125
+    assert pd.isna(dataset.iloc[0]["temperature_c"])
+    assert pd.isna(dataset.iloc[0]["precipitation_mm"])
     assert pd.isna(dataset.iloc[1]["precipitation_mm"])
     assert report["dataset_rows"] == 2
+    assert report["sleep_quality_rows"] == 2

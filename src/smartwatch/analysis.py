@@ -8,7 +8,7 @@ from typing import Any
 
 from smartwatch.db import utc_now
 
-METHOD_VERSION = "1.1"
+METHOD_VERSION = "2.0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,29 +39,74 @@ def _datetime(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def _normalize_samples(samples: list[Sample]) -> list[Sample]:
+    events: dict[datetime, list[tuple[int, int, float]]] = {}
+    for index, sample in enumerate(samples):
+        if sample.end <= sample.start:
+            continue
+        events.setdefault(sample.start, []).append((1, index, sample.value))
+        events.setdefault(sample.end, []).append((-1, index, sample.value))
+    timestamps = sorted(events)
+    active: dict[int, float] = {}
+    active_sum = 0.0
+    normalized: list[Sample] = []
+    for start, end in zip(timestamps, timestamps[1:], strict=False):
+        for change, index, value in events[start]:
+            if change > 0:
+                active[index] = value
+                active_sum += value
+            else:
+                active.pop(index, None)
+                active_sum -= value
+        if active and end > start:
+            normalized.append(Sample(start, end, active_sum / len(active)))
+    return normalized
+
+
 def _covered_seconds(samples: list[Sample]) -> float:
-    if not samples:
-        return 0.0
-    intervals = sorted((sample.start, sample.end) for sample in samples)
-    total = 0.0
-    current_start, current_end = intervals[0]
-    for start, end in intervals[1:]:
-        if start <= current_end:
-            current_end = max(current_end, end)
-        else:
-            total += (current_end - current_start).total_seconds()
-            current_start, current_end = start, end
-    return total + (current_end - current_start).total_seconds()
+    return sum((sample.end - sample.start).total_seconds() for sample in samples)
 
 
 def _weighted_mean(samples: list[Sample]) -> float | None:
-    duration = sum((sample.end - sample.start).total_seconds() for sample in samples)
+    duration = _covered_seconds(samples)
     if duration <= 0:
         return None
     return (
         sum(sample.value * (sample.end - sample.start).total_seconds() for sample in samples)
         / duration
     )
+
+
+def _weighted_quantile(samples: list[Sample], quantile: float) -> float | None:
+    if not samples:
+        return None
+    ordered = sorted(samples, key=lambda sample: sample.value)
+    total = _covered_seconds(ordered)
+    if total <= 0:
+        return None
+    target = quantile * total
+    cumulative = 0.0
+    for index, sample in enumerate(ordered):
+        cumulative += (sample.end - sample.start).total_seconds()
+        if cumulative > target or math.isclose(cumulative, target):
+            if quantile == 0.5 and math.isclose(cumulative, target) and index + 1 < len(ordered):
+                return (sample.value + ordered[index + 1].value) / 2
+            return sample.value
+    return ordered[-1].value
+
+
+def _weighted_std(samples: list[Sample], mean: float | None) -> float | None:
+    duration = _covered_seconds(samples)
+    if mean is None or duration <= 0 or len(samples) < 2:
+        return None
+    variance = (
+        sum(
+            (sample.end - sample.start).total_seconds() * (sample.value - mean) ** 2
+            for sample in samples
+        )
+        / duration
+    )
+    return math.sqrt(max(0.0, variance))
 
 
 def _desaturation_events(
@@ -164,17 +209,20 @@ def _compute_night(
     if end <= start:
         raise ValueError(f"Sleep night end must be after start: {night['start_ts']}")
     duration = (end - start).total_seconds()
-    spo2, invalid = _night_samples(
+    raw_spo2, invalid = _night_samples(
         connection,
         start,
         end,
         "%spo2%",
         (params.spo2_min_valid, params.spo2_max_valid),
     )
+    spo2 = _normalize_samples(raw_spo2)
     valid_seconds = _covered_seconds(spo2)
     coverage = valid_seconds / duration if duration > 0 else 0.0
     values = [sample.value for sample in spo2]
-    baseline = statistics.median(values) if values else None
+    mean = _weighted_mean(spo2)
+    median = _weighted_quantile(spo2, 0.5)
+    baseline = _weighted_quantile(spo2, 0.75)
     desat3_count, desat3_seconds = (
         _desaturation_events(spo2, baseline, 3.0, params) if baseline is not None else (0, 0.0)
     )
@@ -187,26 +235,28 @@ def _compute_night(
     hr, _ = _night_samples(connection, start, end, "%hr%", hr_range)
     if not hr:
         hr, _ = _night_samples(connection, start, end, "%heart%", hr_range)
+    hr = _normalize_samples(hr)
     hr_values = [sample.value for sample in hr]
     quality = (
         "good"
-        if coverage >= params.min_coverage and len(spo2) >= params.min_valid_samples
+        if coverage >= params.min_coverage and len(raw_spo2) >= params.min_valid_samples
         else "low"
     )
     return {
         "night_start": night["start_ts"],
         "night_end": night["end_ts"],
         "duration_s": duration,
-        "spo2_valid_samples": len(spo2),
+        "spo2_valid_samples": len(raw_spo2),
         "spo2_invalid_samples": invalid,
         "spo2_valid_seconds": valid_seconds,
         "spo2_coverage": coverage,
         "spo2_quality": quality,
-        "spo2_mean": _weighted_mean(spo2),
-        "spo2_median": baseline,
+        "spo2_mean": mean,
+        "spo2_median": median,
+        "spo2_baseline": baseline,
         "spo2_min": min(values) if values else None,
         "spo2_max": max(values) if values else None,
-        "spo2_std": statistics.pstdev(values) if len(values) > 1 else None,
+        "spo2_std": _weighted_std(spo2, mean),
         "spo2_t90_pct": (
             100 * _covered_seconds([sample for sample in spo2 if sample.value < 90]) / valid_seconds
             if valid_seconds
@@ -274,6 +324,7 @@ def _detect_anomalies(
                     },
                 }
             )
+            continue
         severe_seconds = float(night["severe_spo2_seconds"] or 0)
         if severe_seconds >= params.severe_duration_seconds:
             anomalies.append(

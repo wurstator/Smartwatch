@@ -28,7 +28,7 @@ uv run smartwatch --help
 sh -n deploy/daily-update.sh
 ```
 
-Le smoke test HTTP doit utiliser une interface loopback, par exemple `127.0.0.1`, jamais une exposition publique du sandbox. Voir [l’architecture](ARCHITECTURE.md), [l’audit sécurité](SECURITY.md) et [le déploiement](DEPLOYMENT.md). L’exclusion Bandit est limitée au fichier de fixtures déterministes `synthetic.py` et documentée dans l’audit.
+Le smoke test HTTP doit utiliser une interface loopback, par exemple `127.0.0.1`, jamais une exposition publique du sandbox. Voir [l’architecture](ARCHITECTURE.md), [la validation des analyses](VALIDATION.md), [l’audit sécurité](SECURITY.md) et [le déploiement](DEPLOYMENT.md). L’exclusion Bandit est limitée au fichier de fixtures déterministes `synthetic.py` et documentée dans l’audit.
 
 ## Branches
 

@@ -40,7 +40,7 @@ Les timestamps ISO avec fuseau sont convertis en UTC. Pour les timestamps sans f
 - La SpO₂ nocturne du Respiratory Scan peut être intégrée à un résultat dans l’application Withings sans produire de mesure autonome dans l’export.
 - Les colonnes réelles doivent être vérifiées sur un export ScanWatch 2 anonymisé avant d’ajouter un parseur spécialisé.
 - Une désaturation isolée n’établit pas une apnée. Les critères cliniques d’hypopnée mobilisent aussi le flux respiratoire et, selon la règle, un éveil cortical.
-- Les données synthétiques testent le logiciel et les règles implémentées ; elles ne mesurent pas une sensitivity ou une specificity clinique.
+- Les données synthétiques testent le logiciel et les règles implémentées ; elles ne mesurent pas une sensibilité ou une spécificité clinique.
 
 ## Confidentialité
 
