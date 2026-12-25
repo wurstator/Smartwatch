@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Nuit · Smartwatch{% endblock %}
+{% block content %}
+<h1>Nuit du {{ feature.night_start[:16].replace('T', ' ') }}</h1>
+<p><a href="/nights">← Toutes les nuits</a></p>
+<section class="card"><h2>SpO₂ brute valide</h2>{{ spo2_chart }}<p class="muted">Les artefacts hors 50–100 % sont exclus du graphique et des indicateurs.</p></section>
+{% if anomalies %}<section class="card"><h2>Alertes</h2>{% for anomaly in anomalies %}<p class="alert {{ anomaly.severity }}"><strong>{{ anomaly.kind }}</strong><br>{{ anomaly.message }}</p>{% endfor %}</section>{% endif %}
+<div class="grid two">
+<section class="card"><h2>Indicateurs</h2><dl class="metrics">
+<dt>Couverture</dt><dd>{{ '%.1f'|format(100 * feature.spo2_coverage) }} %</dd><dt>Mesures invalides</dt><dd>{{ feature.spo2_invalid_samples }}</dd><dt>SpO₂ moyenne</dt><dd>{{ '%.2f'|format(feature.spo2_mean) if feature.spo2_mean is not none else '—' }} %</dd><dt>SpO₂ minimale</dt><dd>{{ '%.2f'|format(feature.spo2_min) if feature.spo2_min is not none else '—' }} %</dd><dt>Temps sous 90 %</dt><dd>{{ '%.2f'|format(feature.spo2_t90_pct) if feature.spo2_t90_pct is not none else '—' }} %</dd><dt>Désaturations 3 %</dt><dd>{{ feature.desat3_count }}</dd><dt>ODI 3 exploratoire</dt><dd>{{ '%.3f'|format(feature.odi3) if feature.odi3 is not none else '—' }}</dd><dt>FC moyenne</dt><dd>{{ '%.1f'|format(feature.hr_avg) if feature.hr_avg is not none else '—' }} bpm</dd>
+</dl></section>
+<section class="card"><h2>Samples SpO₂ (500 max)</h2><div class="table-wrap scroll"><table><thead><tr><th>Début</th><th>Valeur</th></tr></thead><tbody>{% for sample in samples %}<tr><td>{{ sample.start_ts[:19].replace('T', ' ') }}</td><td>{{ sample.value }} {{ sample.unit }}</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+{% endblock %}

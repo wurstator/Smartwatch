@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Nuits · Smartwatch{% endblock %}
+{% block content %}
+<h1>Nuits analysées</h1>
+{% if not run_id %}<p class="alert">Importez des données puis lancez une analyse.</p>{% endif %}
+<section class="card"><div class="table-wrap"><table><thead><tr><th>Début</th><th>Fin</th><th>SpO₂ moy</th><th>Min</th><th>T90</th><th>ODI 3</th><th>ODI 4</th><th>FC moy</th><th>Réveils</th><th>Qualité</th></tr></thead><tbody>
+{% for feature in features %}<tr><td><a href="/nights/{{ feature.night_start | urlencode }}">{{ feature.night_start[:16].replace('T', ' ') }}</a></td><td>{{ feature.night_end[:16].replace('T', ' ') }}</td><td>{{ '%.1f'|format(feature.spo2_mean) if feature.spo2_mean is not none else '—' }}</td><td>{{ '%.1f'|format(feature.spo2_min) if feature.spo2_min is not none else '—' }}</td><td>{{ '%.1f'|format(feature.spo2_t90_pct) if feature.spo2_t90_pct is not none else '—' }} %</td><td>{{ '%.2f'|format(feature.odi3) if feature.odi3 is not none else '—' }}</td><td>{{ '%.2f'|format(feature.odi4) if feature.odi4 is not none else '—' }}</td><td>{{ '%.1f'|format(feature.hr_avg) if feature.hr_avg is not none else '—' }}</td><td>{{ feature.wakeups if feature.wakeups is not none else '—' }}</td><td>{{ feature.spo2_quality }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

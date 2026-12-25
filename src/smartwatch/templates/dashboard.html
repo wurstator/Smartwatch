@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Tableau de bord · Smartwatch{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Tableau de bord</h1><p class="muted">Vue d’ensemble des nuits importées et du journal.</p></div>
+  <a class="button" href="/journal?day={{ today }}">Saisir la journée</a>
+</div>
+{% if request.query_params.get('analyzed') %}<p class="alert success">Analyse terminée.</p>{% endif %}
+{% if not run_id %}
+<section class="card">
+  <h2>Commencer</h2>
+  <p>Importez une archive Withings puis lancez une analyse. {% if user.role == 'admin' %}<a href="/import">Ouvrir l’import</a>.{% endif %}</p>
+  <form method="post" action="/analyze"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Lancer l’analyse</button></form>
+</section>
+{% else %}
+<section class="card">
+  <h2>ODI 3 % exploratoire</h2>
+  {{ odi_chart }}
+  <form method="post" action="/analyze"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Recalculer</button></form>
+</section>
+<div class="grid two">
+<section class="card">
+  <h2>Dernières nuits</h2>
+  <div class="table-wrap"><table><thead><tr><th>Début</th><th>SpO₂ min</th><th>ODI 3</th><th>Couverture</th><th>Qualité</th></tr></thead><tbody>
+  {% for feature in features %}<tr><td><a href="/nights/{{ feature.night_start | urlencode }}">{{ feature.night_start[:16].replace('T', ' ') }}</a></td><td>{{ '%.1f'|format(feature.spo2_min) if feature.spo2_min is not none else '—' }}</td><td>{{ '%.2f'|format(feature.odi3) if feature.odi3 is not none else '—' }}</td><td>{{ '%.0f'|format(100 * feature.spo2_coverage) }} %</td><td>{{ feature.spo2_quality }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<section class="card">
+  <h2>Alertes explicables</h2>
+  {% if anomalies %}<ul class="alerts">{% for anomaly in anomalies %}<li class="alert {{ anomaly.severity }}"><strong>{{ anomaly.kind }}</strong><br>{{ anomaly.message }}<br><a href="/nights/{{ anomaly.night_start | urlencode }}">Voir la nuit</a></li>{% endfor %}</ul>{% else %}<p class="muted">Aucune alerte sur la dernière analyse.</p>{% endif %}
+</section>
+</div>
+<section class="card">
+  <h2>Journal récent</h2>
+  {% if logs %}<div class="table-wrap"><table><thead><tr><th>Date</th><th>Sport</th><th>Masque</th><th>Sommeil ressenti</th><th>Repas</th></tr></thead><tbody>{% for log in logs %}<tr><td><a href="/journal?day={{ log.log_date }}">{{ log.log_date }}</a></td><td>{{ log.sport_type or '—' }}</td><td>{{ 'oui' if log.mask_used else 'non' }}</td><td>{{ log.sleep_quality or '—' }}/5</td><td>{{ log.meals_text or '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">Aucune saisie pour le moment.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

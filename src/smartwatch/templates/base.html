@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Smartwatch{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">Smartwatch</a>
+  {% if user %}
+  <nav aria-label="Navigation principale">
+    <a href="/">Tableau de bord</a>
+    <a href="/nights">Nuits</a>
+    <a href="/journal">Journal</a>
+    {% if user.role == 'admin' %}<a href="/import">Import</a><a href="/admin">Admin</a>{% endif %}
+  </nav>
+  <div class="session">
+    <span>{{ user.username }} · {{ user.role }}</span>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="link-button" type="submit">Déconnexion</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+<main>
+  {% block content %}{% endblock %}
+</main>
+<footer>Outil personnel de suivi — ne pose pas de diagnostic médical.</footer>
+</body>
+</html>

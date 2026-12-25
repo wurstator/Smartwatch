@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Import · Smartwatch{% endblock %}
+{% block content %}
+<h1>Import Withings</h1>
+<section class="card"><p>Sélectionnez une archive ZIP ou un CSV pris en charge. La copie brute reste dans le répertoire de données local.</p>
+{% if error %}<p class="alert critical">{{ error }}</p>{% endif %}
+{% if result %}<p class="alert success">{% if result.skipped %}Archive déjà importée, aucun doublon créé.{% else %}{{ result.files_imported }} fichiers, {{ result.nights_imported }} nuits et {{ result.samples_imported }} samples importés.{% endif %}</p>{% for warning in result.warnings %}<p class="alert">{{ warning }}</p>{% endfor %}{% endif %}
+<form method="post" action="/import" enctype="multipart/form-data" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Archive<input type="file" name="file" accept=".zip,.csv" required></label><button type="submit">Importer</button></form>
+<form method="post" action="/analyze" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Lancer l’analyse après import</button></form>
+</section>
+<section class="card"><h2>Imports récents</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Fichier</th><th>Statut</th><th>Fichiers</th><th>Nuits</th><th>Samples</th></tr></thead><tbody>{% for batch in batches %}<tr><td>{{ batch.imported_at[:19].replace('T', ' ') }}</td><td>{{ batch.filename }}</td><td>{{ batch.status }}</td><td>{{ batch.files_imported }}</td><td>{{ batch.nights_imported }}</td><td>{{ batch.samples_imported }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

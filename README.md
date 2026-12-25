@@ -6,12 +6,12 @@ Application Python mono-utilisateur pour importer les données d’une Withings 
 
 ## État
 
-Le socle, l’import Withings, le générateur synthétique et la première analyse nocturne sont fonctionnels. L’interface web et le journal sont en cours d’implémentation.
+Le socle, l’import Withings, le générateur synthétique, l’analyse nocturne, l’interface web, les comptes et le journal quotidien sont fonctionnels. La météo et les statistiques d’interventions sont en cours d’implémentation.
 
 ## Socle technique
 
 - Python 3.12 et [uv](https://docs.astral.sh/uv/) ;
-- FastAPI, Jinja2 et SQLite pour l’application à venir ;
+- FastAPI, Jinja2 et SQLite pour l’application web ;
 - pandas, NumPy et statsmodels pour les analyses ;
 - Ruff, ty et pytest à chaque commit.
 
@@ -42,6 +42,18 @@ L’import accepte les archives ZIP et les CSV pris en charge, conserve une copi
 `uv run smartwatch analyze` calcule la couverture SpO₂, les artefacts exclus, les désaturations à 3/4 %, un ODI exploratoire, le temps sous 90 % et plusieurs indicateurs cardiaques et du sommeil. Les alertes comparent chaque nuit aux nuits précédentes avec une médiane et un MAD. Elles affichent leur règle et leurs justificatifs.
 
 Ces indicateurs ne sont pas un AHI médical. Une nuit mal couverte est signalée au lieu d’être interpolée. Voir [la méthode et ses limites](docs/ANALYSIS.md).
+
+## Application web
+
+```bash
+uv run smartwatch create-user --username admin --role admin
+uv run smartwatch create-user --username alice --role user
+uv run smartwatch serve
+```
+
+Le serveur écoute par défaut sur `127.0.0.1:8000`. Les mots de passe sont saisis sans être visibles et doivent contenir au moins 12 caractères. L’admin gère les imports, les comptes et les paramètres ; l’utilisateur saisit son journal, consulte les nuits et peut relancer l’analyse.
+
+Les sessions utilisent des cookies HttpOnly/SameSite et seuls leurs hashes sont stockés. Les formulaires sont protégés contre le CSRF et les connexions sont temporairement limitées après cinq échecs. En production, placer le serveur loopback derrière HTTPS et définir `SMARTWATCH_COOKIE_SECURE=true`.
 
 ## Organisation Git
 

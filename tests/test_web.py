@@ -1,0 +1,182 @@
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from smartwatch.auth import LOGIN_CSRF_COOKIE, create_user
+from smartwatch.config import Config
+from smartwatch.db import connect
+from smartwatch.journal import get_log
+from smartwatch.synthetic import generate_synthetic_archive
+from smartwatch.web import create_app
+
+PASSWORD = "correct-horse-42"
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> FastAPI:
+    application = create_app(Config(data_dir=tmp_path, timezone="UTC"))
+    with connect(tmp_path / "smartwatch.db") as connection:
+        create_user(connection, "admin", PASSWORD, "admin")
+        create_user(connection, "alice", PASSWORD, "user")
+    return application
+
+
+@pytest.fixture
+def client(app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(app, follow_redirects=False) as test_client:
+        yield test_client
+
+
+def login(client: TestClient, username: str, password: str = PASSWORD) -> None:
+    client.get("/login")
+    token = client.cookies.get(LOGIN_CSRF_COOKIE)
+    response = client.post(
+        "/login",
+        data={"username": username, "password": password, "csrf_token": token},
+    )
+    assert response.status_code == 303, response.text
+
+
+def page_csrf(client: TestClient, path: str) -> str:
+    response = client.get(path)
+    assert response.status_code == 200, response.text
+    match = re.search(r'name="csrf_token" value="([^"]+)"', response.text)
+    assert match is not None
+    return match.group(1)
+
+
+def test_health_and_authentication_redirect(client: TestClient) -> None:
+    assert client.get("/health").json() == {"status": "ok"}
+    response = client.get("/")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+    assert client.post("/login", data={"username": "admin"}).status_code == 403
+
+
+def test_user_can_save_journal_but_not_administer(client: TestClient, app: FastAPI) -> None:
+    login(client, "alice")
+    assert "Tableau de bord" in client.get("/").text
+    token = page_csrf(client, "/journal")
+
+    response = client.post(
+        "/journal",
+        data={
+            "csrf_token": token,
+            "day": "2025-01-02",
+            "sport_done": "on",
+            "sport_type": "Pompes",
+            "sport_reps": "20",
+            "meals_text": "Brocolis",
+            "mask_used": "on",
+            "mask_hours": "7.5",
+            "sleep_quality": "4",
+        },
+    )
+
+    assert response.status_code == 303, response.text
+    config = app.state.config
+    with connect(config.database_path) as connection:
+        log = get_log(connection, "2025-01-02")
+    assert log["sport_reps"] == 20
+    assert log["mask_hours"] == 7.5
+    assert client.get("/import").status_code == 403
+    assert client.get("/admin").status_code == 403
+
+
+def test_journal_requires_csrf(client: TestClient, app: FastAPI) -> None:
+    login(client, "alice")
+    response = client.post("/journal", data={"day": "2025-01-02", "notes": "test"})
+    assert response.status_code == 403
+    with connect(app.state.config.database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM daily_logs").fetchone()[0] == 0
+
+
+def test_admin_import_analysis_and_settings(
+    client: TestClient, app: FastAPI, tmp_path: Path
+) -> None:
+    login(client, "admin")
+    token = page_csrf(client, "/import")
+    archive = generate_synthetic_archive(tmp_path / "web.zip", nights=3, scenario="normal")
+
+    response = client.post(
+        "/import",
+        data={"csrf_token": token},
+        files={"file": ("synthetic.zip", archive.read_bytes(), "application/zip")},
+    )
+    assert response.status_code == 200, response.text
+    assert "3 nuits" in response.text
+
+    token = page_csrf(client, "/import")
+    response = client.post("/analyze", data={"csrf_token": token})
+    assert response.status_code == 303, response.text
+    assert response.headers["location"].startswith("/?analyzed=")
+    assert "Nuits analysées" in client.get("/nights").text
+    assert "ODI 3" in client.get("/").text
+
+    token = page_csrf(client, "/admin")
+    response = client.post(
+        "/admin/settings",
+        data={
+            "csrf_token": token,
+            "timezone": "Europe/Paris",
+            "latitude": "45.0",
+            "longitude": "4.0",
+            "min_coverage": "0.6",
+            "robust_z_threshold": "3.5",
+            "severe_spo2_threshold": "88",
+            "severe_duration_seconds": "300",
+        },
+    )
+    assert response.status_code == 303, response.text
+    with connect(app.state.config.database_path) as connection:
+        settings = dict(connection.execute("SELECT key, value FROM app_settings").fetchall())
+    assert settings["timezone"] == "Europe/Paris"
+    assert settings["min_coverage"] == "0.6"
+
+
+def test_admin_can_create_user(client: TestClient, app: FastAPI) -> None:
+    login(client, "admin")
+    token = page_csrf(client, "/admin")
+    response = client.post(
+        "/admin/users",
+        data={
+            "csrf_token": token,
+            "username": "newuser",
+            "password": "another-long-password",
+            "role": "user",
+        },
+    )
+    assert response.status_code == 303, response.text
+    with connect(app.state.config.database_path) as connection:
+        row = connection.execute(
+            "SELECT username, role FROM users WHERE username = 'newuser'"
+        ).fetchone()
+    assert tuple(row) == ("newuser", "user")
+
+
+def test_logout_deletes_session(client: TestClient) -> None:
+    login(client, "alice")
+    token = page_csrf(client, "/")
+    response = client.post("/logout", data={"csrf_token": token})
+    assert response.status_code == 303
+    assert client.get("/").status_code == 303
+
+
+def test_login_rate_limit(client: TestClient) -> None:
+    client.get("/login")
+    token = client.cookies.get(LOGIN_CSRF_COOKIE)
+    for _ in range(5):
+        response = client.post(
+            "/login",
+            data={"username": "nobody", "password": "wrong", "csrf_token": token},
+        )
+        assert response.status_code == 401
+    response = client.post(
+        "/login",
+        data={"username": "nobody", "password": "wrong", "csrf_token": token},
+    )
+    assert response.status_code == 429

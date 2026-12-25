@@ -1,12 +1,18 @@
 import argparse
+import getpass
 from collections.abc import Sequence
 from pathlib import Path
 
+import uvicorn
+
 from smartwatch.analysis import analyze, get_anomalies, get_features
+from smartwatch.auth import create_user
 from smartwatch.config import Config
 from smartwatch.db import connect, init_db
 from smartwatch.importers import import_file
+from smartwatch.settings import analysis_params
 from smartwatch.synthetic import generate_synthetic_archive
+from smartwatch.web import create_app
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,6 +22,12 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser = subparsers.add_parser("import", help="Import a Withings ZIP or CSV file")
     import_parser.add_argument("path", type=Path)
     subparsers.add_parser("analyze", help="Analyze all imported nights")
+    user_parser = subparsers.add_parser("create-user", help="Create an admin or user account")
+    user_parser.add_argument("--username", required=True)
+    user_parser.add_argument("--role", choices=("admin", "user"), default="user")
+    serve_parser = subparsers.add_parser("serve", help="Run the loopback web server")
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
     synthetic_parser = subparsers.add_parser(
         "generate-synthetic", help="Generate a synthetic Withings archive"
     )
@@ -43,9 +55,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.output, nights=args.nights, scenario=args.scenario, seed=args.seed
         )
         print(f"Generated {output}")
+    elif args.command == "create-user":
+        password = getpass.getpass("Password (at least 12 characters): ")
+        if password != getpass.getpass("Confirm password: "):
+            print("Passwords do not match")
+            return 1
+        with connect(config.database_path) as connection:
+            user = create_user(connection, args.username, password, args.role)
+        print(f"Created {user.role} user {user.username}")
+    elif args.command == "serve":
+        uvicorn.run(create_app(config), host=args.host, port=args.port)
     elif args.command == "analyze":
         with connect(config.database_path) as connection:
-            run_id = analyze(connection)
+            run_id = analyze(connection, analysis_params(connection, config))
             features = get_features(connection, run_id)
             anomalies = get_anomalies(connection, run_id)
         print(f"Analysis run {run_id}: {len(features)} nights, {len(anomalies)} alerts")
