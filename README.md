@@ -78,7 +78,7 @@ La sauvegarde SQLite est cohérente avec le WAL et placée dans `var/backups/` p
 
 La suite couvre les migrations, imports hostiles, fuzzing, permissions, authentification, CSRF, XSS et parcours de bout en bout. Elle vérifie aussi les calculs par cas calculés à la main, les chevauchements, les données manquantes, les simulations étiquetées, la confusion temporelle et les faux positifs avec correction de Holm. Les pages dynamiques sont en `no-store`, les graphiques sont auto-échappés et les fichiers de santé locaux sont en `0600` dans des répertoires `0700` sur POSIX. Le schéma v2 conserve l’historique de toutes les analyses.
 
-Voir [la validation des analyses](docs/VALIDATION.md) pour les protocoles et résultats exacts, et [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts corrigés, les commandes Bandit/pip-audit, le benchmark de 180 nuits et les risques résiduels.
+Voir [la validation des analyses](docs/VALIDATION.md) pour les protocoles et résultats exacts, le [rapport PDF de validation](docs/rapport-validation-analyses.pdf) pour une synthèse de sept pages avec cinq figures légendées, et [l’audit sécurité et ses limites](docs/SECURITY.md) pour les défauts corrigés, les commandes Bandit/pip-audit, le benchmark de 180 nuits et les risques résiduels.
 
 ## Organisation Git
 
@@ -97,6 +97,7 @@ Voir [la validation des analyses](docs/VALIDATION.md) pour les protocoles et ré
 - [Météo Open-Meteo](docs/WEATHER.md)
 - [Statistiques d’interventions](docs/STATISTICS.md)
 - [Validation des analyses](docs/VALIDATION.md)
+- [Rapport PDF : méthodes, résultats et figures](docs/rapport-validation-analyses.pdf)
 - [Déploiement et exploitation](docs/DEPLOYMENT.md)
 - [Développement et vérifications](docs/DEVELOPMENT.md)
 

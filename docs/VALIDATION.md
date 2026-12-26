@@ -6,6 +6,8 @@ Cette validation porte sur les calculs logiciels et le comportement statistique 
 
 Les tests sont dans `tests/test_analysis_validation.py` et `tests/test_stats_validation.py`. Toutes les graines sont fixes et aucun export de santé réel n’est utilisé.
 
+Une synthèse mise en page de ces méthodes et résultats est disponible dans le [rapport PDF de validation](rapport-validation-analyses.pdf) : sept pages, cinq figures vectorielles légendées, tableaux de résultats, vérifications et limites.
+
 ## Cas calculés indépendamment
 
 | Cas | Résultat attendu et vérifié |
